@@ -63,7 +63,8 @@ export default function SubjectsTab() {
             level: formData.get("level"),
             name: formData.get("name"),
             code: formData.get("code"),
-            credits: parseFloat(formData.get("credits") as string),
+            // Credits are optional (many schools do not use them); left empty, the server default of 1 applies.
+            ...(String(formData.get("credits") ?? "").trim() ? { credits: parseFloat(formData.get("credits") as string) } : {}),
             is_elective: isElective,
             description: formData.get("description"),
         };
@@ -171,7 +172,7 @@ export default function SubjectsTab() {
                             />
                         </div>
                         <div className="space-y-2">
-                            <Label htmlFor="credits">Credits</Label>
+                            <Label htmlFor="credits">Credits <span className="font-normal text-slate-400">(optional)</span></Label>
                             <Input
                                 id="credits"
                                 name="credits"
@@ -179,7 +180,7 @@ export default function SubjectsTab() {
                                 step="0.1"
                                 placeholder="e.g., 3.0"
                                 defaultValue={editingSubject?.credits}
-                                required
+                                min="0"
                             />
                         </div>
                         <div className="flex items-center space-x-2">

@@ -52,6 +52,7 @@ import { LoadingState } from "@/components/feedback/LoadingState";
 import { formatIndianCurrency } from "@/lib/currency";
 import { ChargeClassDialog } from "@/components/dashboard/fees/ChargeClassDialog";
 import type { FeeStructure } from "@/types/Fees";
+import { useAcademicLevels } from "@/hooks/useAcademics";
 import { toast } from "sonner";
 
 function getFrequencyBadge(frequency: string) {
@@ -142,12 +143,16 @@ export default function FeeStructuresPage() {
 
     const [newHeadName, setNewHeadName] = useState("");
     const [chargeTarget, setChargeTarget] = useState<FeeStructure | null>(null);
+    const { data: levels } = useAcademicLevels();
     const [form, setForm] = useState({
         fee_head: "",
         amount: "",
         frequency: "one_time",
         due_date: "",
+        level: "",
+        section: "",
     });
+    const sectionsForLevel = levels?.find((l) => l.id === form.level)?.sections ?? [];
 
     const handleCreateHead = (e: React.FormEvent) => {
         e.preventDefault();
@@ -180,11 +185,14 @@ export default function FeeStructuresPage() {
                 amount: form.amount,
                 frequency: form.frequency as any,
                 due_date: form.due_date || null,
+                // Empty = every class. A class (and optionally one section) limits who "Charge to class" charges.
+                level: form.level || null,
+                section: form.section || null,
             } as any,
             {
                 onSuccess: () => {
                     toast.success("Fee structure definition saved!");
-                    setForm({ fee_head: "", amount: "", frequency: "one_time", due_date: "" });
+                    setForm({ fee_head: "", amount: "", frequency: "one_time", due_date: "", level: "", section: "" });
                     refetchStructures();
                 },
                 onError: (err: any) => {
@@ -359,7 +367,7 @@ export default function FeeStructuresPage() {
                     </div>
 
                     <form onSubmit={handleCreateStructure} className="space-y-4">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-end">
                             {/* Fee Head */}
                             <div className="space-y-1.5">
                                 <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -424,6 +432,41 @@ export default function FeeStructuresPage() {
                                         ))}
                                     </SelectContent>
                                 </Select>
+                            </div>
+
+                            {/* Class and section */}
+                            <div className="space-y-1.5">
+                                <label htmlFor="fs-level" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                    Class
+                                </label>
+                                <select
+                                    id="fs-level"
+                                    value={form.level}
+                                    onChange={(e) => setForm((f) => ({ ...f, level: e.target.value, section: "" }))}
+                                    className="h-10 w-full rounded-md border border-slate-200 bg-slate-50/50 px-3 text-xs font-medium dark:border-slate-800 dark:bg-slate-950/50"
+                                >
+                                    <option value="">All classes</option>
+                                    {(levels ?? []).map((l) => (
+                                        <option key={l.id} value={l.id}>{l.program_name ? `${l.program_name} - ${l.name}` : l.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="space-y-1.5">
+                                <label htmlFor="fs-section" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                    Section (optional)
+                                </label>
+                                <select
+                                    id="fs-section"
+                                    value={form.section}
+                                    disabled={!form.level}
+                                    onChange={(e) => setForm((f) => ({ ...f, section: e.target.value }))}
+                                    className="h-10 w-full rounded-md border border-slate-200 bg-slate-50/50 px-3 text-xs font-medium disabled:opacity-50 dark:border-slate-800 dark:bg-slate-950/50"
+                                >
+                                    <option value="">All sections</option>
+                                    {sectionsForLevel.map((sec) => (
+                                        <option key={sec.id} value={sec.id}>{sec.name}</option>
+                                    ))}
+                                </select>
                             </div>
 
                             {/* Due Date */}

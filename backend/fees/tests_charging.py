@@ -217,3 +217,28 @@ class ConcessionApiTests(FeesFixtureMixin, TransactionTestCase):
             ctype = ConcessionType.objects.create(name="Merit", kind="fixed", value=D("5000"))
         client = self._client_as(self.owner_user)
         self.assertEqual(client.delete(f"/api/fees/concession-types/{ctype.id}/", HTTP_HOST=self.DOMAIN).status_code, 405)
+
+
+class StructureClassTests(FeesFixtureMixin, TransactionTestCase):
+    def _post(self, **data):
+        client = self._client_as(self.owner_user)
+        body = {"fee_head": str(self.fee_head.id), "academic_year": "2026", "amount": "1000", **data}
+        return client.post("/api/fees/structures/", body, format="json", HTTP_HOST=self.DOMAIN)
+
+    def test_structure_for_one_class_and_section(self):
+        resp = self._post(level=str(self.section_a.level_id), section=str(self.section_a.id))
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(resp.data["level"], self.section_a.level_id)
+
+    def test_section_alone_fills_in_its_class(self):
+        resp = self._post(section=str(self.section_a.id))
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(resp.data["level"], self.section_a.level_id)
+
+    def test_section_of_another_class_is_refused(self):
+        from academics.models import AcademicLevel
+
+        with tenant_context(self.school):
+            other = AcademicLevel.objects.create(program=self.section_a.level.program, name="Grade 11", order=2)
+        resp = self._post(level=str(other.id), section=str(self.section_a.id))
+        self.assertEqual(resp.status_code, 400)

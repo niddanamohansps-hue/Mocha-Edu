@@ -35,6 +35,16 @@ class FeeStructureSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
+    def validate(self, attrs):
+        level = attrs.get("level", getattr(self.instance, "level", None))
+        section = attrs.get("section", getattr(self.instance, "section", None))
+        if section is not None:
+            if level is None:
+                attrs["level"] = section.level
+            elif section.level_id != level.id:
+                raise serializers.ValidationError({"section": "This section is not in the chosen class."})
+        return attrs
+
 
 class StudentFeeSerializer(serializers.ModelSerializer):
     fee_head_name = serializers.CharField(source="fee_head.name", read_only=True)
