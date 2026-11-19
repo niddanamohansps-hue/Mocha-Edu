@@ -22,19 +22,29 @@ def log_action(request, action, model_name, object_id=None, changes=None):
     command): the entry is then written without a user, address or browser.
     """
     try:
-        user = getattr(request, "user", None)
-        actor_id = getattr(user, "id", None) if user and user.is_authenticated else None
-        actor_username = getattr(user, "username", None) if user and user.is_authenticated else None
-
-        AuditLog.objects.create(
-            actor_id=actor_id,
-            actor_username=actor_username,
-            action=action,
-            model_name=model_name,
-            object_id=str(object_id) if object_id is not None else None,
-            changes=changes,
-            ip_address=_get_client_ip(request),
-            user_agent=(getattr(request, "META", None) or {}).get("HTTP_USER_AGENT", "")[:512],
-        )
+        _write(request, action, model_name, object_id, changes)
     except Exception:
         logger.exception("log_action failed for action=%s model=%s", action, model_name)
+
+
+def log_action_required(request, action, model_name, object_id=None, changes=None):
+    """Audit write that must succeed: raises on failure. Call it inside the transaction of the change it
+    records, so the change and its record are committed together or not at all."""
+    return _write(request, action, model_name, object_id, changes)
+
+
+def _write(request, action, model_name, object_id, changes):
+    user = getattr(request, "user", None)
+    actor_id = getattr(user, "id", None) if user and user.is_authenticated else None
+    actor_username = getattr(user, "username", None) if user and user.is_authenticated else None
+
+    return AuditLog.objects.create(
+        actor_id=actor_id,
+        actor_username=actor_username,
+        action=action,
+        model_name=model_name,
+        object_id=str(object_id) if object_id is not None else None,
+        changes=changes,
+        ip_address=_get_client_ip(request),
+        user_agent=(getattr(request, "META", None) or {}).get("HTTP_USER_AGENT", "")[:512],
+    )

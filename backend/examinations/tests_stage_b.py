@@ -86,7 +86,7 @@ class MarksHistoryTests(StageBBase):
         self.assertEqual(self.post_marks(self.owner, [self.rec(self.student, 50)]).status_code, 200)
 
     def test_published_examination_marks_cannot_be_edited_directly(self):
-        self.post_marks(self.teacher, [self.rec(self.student, 70)])
+        self.post_marks(self.teacher, [self.rec(self.student, 70), self.rec(self.student2, 55)])
         self.publish()
         resp = self.post_marks(self.owner, [self.rec(self.student, 99)], reason="anything")
         self.assertEqual(resp.status_code, 423)
@@ -106,8 +106,9 @@ class AttendanceTests(StageBBase):
 
     def test_exempt_subject_is_left_out_of_the_result(self):
         science = self._create_schedule(subject=self.second_subject, date=datetime.date(2026, 6, 3))
-        self.post_marks(self.teacher, [self.rec(self.student, 80)])
-        self.post_marks(self.owner, [self.rec(self.student, None, attendance="exempt")], schedule=science)
+        self.post_marks(self.teacher, [self.rec(self.student, 80), self.rec(self.student2, 60)])
+        self.post_marks(self.owner, [self.rec(self.student, None, attendance="exempt"), self.rec(self.student2, 50)],
+                        schedule=science)
         self.publish()
         result = self.result_of(self.student)
         self.assertEqual(result.total_max_marks, Decimal("100"), "only the subject the student sat counts")
@@ -115,7 +116,7 @@ class AttendanceTests(StageBBase):
         self.assertEqual(len(result.subject_breakdown), 1)
 
     def test_malpractice_fails_the_subject(self):
-        self.post_marks(self.teacher, [self.rec(self.student, None, attendance="malpractice")])
+        self.post_marks(self.teacher, [self.rec(self.student, None, attendance="malpractice"), self.rec(self.student2, 60)])
         self.publish()
         result = self.result_of(self.student)
         self.assertFalse(result.is_pass)
@@ -128,7 +129,7 @@ class GraceTests(StageBBase):
                            HTTP_HOST=self.DOMAIN, format="json")
 
     def test_grace_marks_lift_a_borderline_fail_to_a_pass(self):
-        self.post_marks(self.teacher, [self.rec(self.student, 37)])
+        self.post_marks(self.teacher, [self.rec(self.student, 37), self.rec(self.student2, 60)])
         self.assertEqual(self.grace(self.owner, self.mark_of(self.student), "3").status_code, 200)
         self.publish()
         result = self.result_of(self.student)
@@ -157,7 +158,7 @@ class GraceTests(StageBBase):
         self.assertEqual(self.grace(self.owner, self.mark_of(self.student), "3").status_code, 400)
 
     def test_grace_after_publication_updates_the_published_result(self):
-        self.post_marks(self.teacher, [self.rec(self.student, 38)])
+        self.post_marks(self.teacher, [self.rec(self.student, 38), self.rec(self.student2, 60)])
         self.publish()
         self.assertFalse(self.result_of(self.student).is_pass)
         self.assertEqual(self.grace(self.owner, self.mark_of(self.student), "2").status_code, 200)
@@ -356,6 +357,6 @@ class CsvImportTests(StageBBase):
     def test_import_follows_the_same_access_rules(self):
         other = self._client_as(self.other_instructor_user)
         self.assertEqual(self.upload(other, "enrollment_id,marks\nENR-EX-1,5\n").status_code, 403)
-        self.upload(self.teacher, "enrollment_id,marks\nENR-EX-1,5\n")
+        self.upload(self.teacher, "enrollment_id,marks\nENR-EX-1,5\nENR-EX-2,6\n")
         self.publish()
         self.assertEqual(self.upload(self.owner, "enrollment_id,marks\nENR-EX-1,9\n").status_code, 423)

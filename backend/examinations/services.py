@@ -4,10 +4,13 @@ live here (never scattered across serializers/views), mirroring the exact
 pattern established in attendance/services.py and timetable/services.py.
 """
 
+import logging
 from decimal import Decimal
 
 from django.db import transaction
 from rest_framework import serializers
+
+logger = logging.getLogger(__name__)
 
 
 # --- Identity resolution -----------------------------------------------
@@ -186,15 +189,10 @@ def validate_exam_schedule(*, examination, subject, section, academic_year, date
 # --- Grading & result calculation -----------------------------------------
 
 def calculate_grade(percentage, academic_year):
-    """Returns (grade_label, grade_point) or (None, None) if no boundary matches."""
-    from .models import GradeBoundary
+    """Returns (grade_label, grade_point) or (None, None) if no boundary matches. See examinations.results."""
+    from .results import Grading
 
-    boundary = GradeBoundary.objects.filter(
-        academic_year=academic_year, min_percentage__lte=percentage, max_percentage__gte=percentage
-    ).first()
-    if boundary:
-        return boundary.grade_label, boundary.grade_point
-    return None, None
+    return Grading(academic_year).grade(percentage)
 
 
 def effective_marks(mark, schedule):
@@ -210,350 +208,24 @@ def is_exempt(mark):
 
 
 def calculate_subject_result(exam_mark, exam_schedule):
-    """
-    Dynamic (pre-publication) per-subject result for one student, and also
-    the shape snapshotted into ExamResult.subject_breakdown at publish time.
-    Supports both flat single-score papers and multi-component assessments
-    (Theory, Practical, Internal Assessment) with separate pass requirements.
-    """
-    components = list(exam_schedule.components.all())
-    has_components = bool(components)
-    max_marks = (
-        sum((c.max_marks for c in components), Decimal("0"))
-        if has_components
-        else exam_schedule.max_marks
-    )
-    pass_marks = exam_schedule.pass_marks
+    """Per-subject result for one student, in the snapshot shape. Delegates to examinations.results."""
+    from .results import Grading, subject_result
 
-    extra = {
-        "attendance": exam_mark.attendance if exam_mark is not None else "absent",
-        "grace_marks": float(exam_mark.grace_marks or 0) if exam_mark is not None else 0.0,
-    }
-
-    components_breakdown = []
-    failed_separate_pass = False
-
-    if has_components:
-        comp_marks_map = (
-            {cm.component_id: cm for cm in exam_mark.component_marks.all()}
-            if exam_mark is not None
-            else {}
-        )
-        for comp in components:
-            cm = comp_marks_map.get(comp.id)
-            c_absent = cm.is_absent if cm is not None else (exam_mark.is_absent if exam_mark else True)
-            c_obtained = cm.marks_obtained if (cm is not None and not c_absent) else None
-            c_pass = False
-            if c_obtained is not None and not c_absent:
-                c_pass = c_obtained >= comp.pass_marks
-            if comp.requires_separate_pass and not c_pass:
-                failed_separate_pass = True
-
-            components_breakdown.append(
-                {
-                    "component_id": str(comp.id),
-                    "name": comp.name,
-                    "code": comp.code,
-                    "is_theory": comp.is_theory,
-                    "requires_separate_pass": comp.requires_separate_pass,
-                    "max_marks": float(comp.max_marks),
-                    "pass_marks": float(comp.pass_marks),
-                    "marks_obtained": float(c_obtained) if c_obtained is not None else None,
-                    "is_absent": c_absent,
-                    "is_pass": c_pass,
-                }
-            )
-
-    if exam_mark is None or exam_mark.is_absent:
-        res = {
-            "subject": str(exam_schedule.subject_id),
-            "subject_name": exam_schedule.subject.name,
-            "marks_obtained": None,
-            "max_marks": float(max_marks),
-            "percentage": None,
-            "grade": None,
-            "is_absent": True,
-            "is_pass": False,
-            **extra,
-        }
-        if has_components:
-            res["components"] = components_breakdown
-        return res
-
-    obtained = effective_marks(exam_mark, exam_schedule)
-    if has_components and components_breakdown:
-        all_comp_obtained = [
-            c["marks_obtained"]
-            for c in components_breakdown
-            if c["marks_obtained"] is not None
-        ]
-        if all_comp_obtained:
-            comp_sum = sum(Decimal(str(m)) for m in all_comp_obtained)
-            obtained = min(comp_sum + (exam_mark.grace_marks or 0), max_marks)
-        elif exam_mark.attendance != "present":
-            obtained = None
-
-    if obtained is None:
-        res = {
-            "subject": str(exam_schedule.subject_id),
-            "subject_name": exam_schedule.subject.name,
-            "marks_obtained": None,
-            "max_marks": float(max_marks),
-            "percentage": None,
-            "grade": None,
-            "is_absent": False,
-            "is_pass": False,
-            **extra,
-        }
-        if has_components:
-            res["components"] = components_breakdown
-        return res
-
-    percentage = round(float(obtained / max_marks) * 100, 2)
-    grade_label, _ = calculate_grade(percentage, exam_schedule.academic_year)
-    is_pass = (obtained >= pass_marks) and not failed_separate_pass
-
-    res = {
-        "subject": str(exam_schedule.subject_id),
-        "subject_name": exam_schedule.subject.name,
-        "marks_obtained": float(obtained),
-        "max_marks": float(max_marks),
-        "percentage": percentage,
-        "grade": grade_label,
-        "is_absent": False,
-        "is_pass": is_pass,
-        **extra,
-    }
-    if has_components:
-        res["components"] = components_breakdown
-    return res
+    return subject_result(exam_mark, exam_schedule, Grading(exam_schedule.academic_year))
 
 
 def calculate_student_examination_result(examination, student):
-    """
-    Equal-weighted aggregate across every ExamSchedule of this examination
-    that the student has a mark row for (schedules with no mark at all for
-    this student are treated as not-applicable, not as a zero - e.g. the
-    student wasn't enrolled in that subject).
-    """
-    from .models import ExamMark, ExamSchedule
+    """One student's aggregate result, or None. The same engine as publishing (examinations.results)."""
+    from .results import result_for
 
-    schedules = (
-        ExamSchedule.objects.filter(examination=examination)
-        .select_related("subject")
-        .prefetch_related("components")
-    )
-    marks_by_schedule = {
-        m.exam_schedule_id: m
-        for m in ExamMark.objects.filter(
-            exam_schedule__examination=examination, student=student
-        ).prefetch_related("component_marks__component")
-    }
-
-    breakdown = []
-    total_obtained = Decimal("0")
-    total_max = Decimal("0")
-    any_fail = False
-    participated = False
-
-    for schedule in schedules:
-        mark = marks_by_schedule.get(schedule.id)
-        if mark is None or is_exempt(mark):
-            continue
-        participated = True
-        subject_result = calculate_subject_result(mark, schedule)
-        breakdown.append(subject_result)
-
-        sched_max = Decimal(str(subject_result["max_marks"]))
-        if subject_result["is_absent"] or subject_result["marks_obtained"] is None:
-            any_fail = True
-            total_max += sched_max
-            continue
-
-        total_obtained += Decimal(str(subject_result["marks_obtained"]))
-        total_max += sched_max
-        if not subject_result["is_pass"]:
-            any_fail = True
-
-    if not participated or total_max == 0:
-        return None
-
-    percentage = round(float(total_obtained / total_max) * 100, 2)
-    overall_grade, _ = calculate_grade(percentage, examination.academic_year)
-
-    return {
-        "total_marks_obtained": total_obtained,
-        "total_max_marks": total_max,
-        "percentage": Decimal(str(percentage)),
-        "overall_grade": overall_grade or "",
-        "is_pass": not any_fail,
-        "subject_breakdown": breakdown,
-    }
+    return result_for(examination, student)
 
 
 def calculate_examination_results_bulk(examination, students):
-    """
-    Bulk sibling of calculate_student_examination_result(), used ONLY by
-    publish_examination() to eliminate its per-student N+1.
-    """
-    from .models import ExamMark, ExamSchedule, GradeBoundary
+    """{student id: result} for many students, loaded once. The same engine as the single-student call."""
+    from .results import results_for
 
-    schedules = list(
-        ExamSchedule.objects.filter(examination=examination)
-        .select_related("subject")
-        .prefetch_related("components")
-    )
-
-    student_ids = [student.id for student in students]
-    marks_by_student = {}
-    for mark in ExamMark.objects.filter(
-        exam_schedule__examination=examination, student_id__in=student_ids
-    ).prefetch_related("component_marks__component"):
-        marks_by_student.setdefault(mark.student_id, {})[mark.exam_schedule_id] = mark
-
-    boundaries = list(
-        GradeBoundary.objects.filter(academic_year=examination.academic_year).order_by("-min_percentage")
-    )
-
-    def grade_for(percentage):
-        exact = Decimal(str(percentage))
-        for boundary in boundaries:
-            if boundary.min_percentage <= exact <= boundary.max_percentage:
-                return boundary.grade_label
-        return None
-
-    results = {}
-    for student in students:
-        marks_by_schedule = marks_by_student.get(student.id, {})
-
-        breakdown = []
-        total_obtained = Decimal("0")
-        total_max = Decimal("0")
-        any_fail = False
-        participated = False
-
-        for schedule in schedules:
-            mark = marks_by_schedule.get(schedule.id)
-            if mark is None or is_exempt(mark):
-                continue
-            participated = True
-
-            components = list(schedule.components.all())
-            has_components = bool(components)
-            max_marks = (
-                sum((c.max_marks for c in components), Decimal("0"))
-                if has_components
-                else schedule.max_marks
-            )
-            pass_marks = schedule.pass_marks
-
-            components_breakdown = []
-            failed_separate_pass = False
-
-            if has_components:
-                comp_marks_map = (
-                    {cm.component_id: cm for cm in mark.component_marks.all()}
-                    if mark is not None
-                    else {}
-                )
-                for comp in components:
-                    cm = comp_marks_map.get(comp.id)
-                    c_absent = cm.is_absent if cm is not None else (mark.is_absent if mark else True)
-                    c_obtained = cm.marks_obtained if (cm is not None and not c_absent) else None
-                    c_pass = False
-                    if c_obtained is not None and not c_absent:
-                        c_pass = c_obtained >= comp.pass_marks
-                    if comp.requires_separate_pass and not c_pass:
-                        failed_separate_pass = True
-
-                    components_breakdown.append(
-                        {
-                            "component_id": str(comp.id),
-                            "name": comp.name,
-                            "code": comp.code,
-                            "is_theory": comp.is_theory,
-                            "requires_separate_pass": comp.requires_separate_pass,
-                            "max_marks": float(comp.max_marks),
-                            "pass_marks": float(comp.pass_marks),
-                            "marks_obtained": float(c_obtained) if c_obtained is not None else None,
-                            "is_absent": c_absent,
-                            "is_pass": c_pass,
-                        }
-                    )
-
-            obtained = effective_marks(mark, schedule)
-            if has_components and components_breakdown:
-                all_comp_obtained = [
-                    c["marks_obtained"]
-                    for c in components_breakdown
-                    if c["marks_obtained"] is not None
-                ]
-                if all_comp_obtained:
-                    comp_sum = sum(Decimal(str(m)) for m in all_comp_obtained)
-                    obtained = min(comp_sum + (mark.grace_marks or 0), max_marks)
-                elif mark.attendance != "present":
-                    obtained = None
-
-            extra = {"attendance": mark.attendance, "grace_marks": float(mark.grace_marks or 0)}
-
-            if obtained is None:
-                item = {
-                    "subject": str(schedule.subject_id),
-                    "subject_name": schedule.subject.name,
-                    "marks_obtained": None,
-                    "max_marks": float(max_marks),
-                    "percentage": None,
-                    "grade": None,
-                    "is_absent": mark.is_absent,
-                    "is_pass": False,
-                    **extra,
-                }
-                if has_components:
-                    item["components"] = components_breakdown
-                breakdown.append(item)
-                any_fail = True
-                total_max += max_marks
-                continue
-
-            subject_percentage = round(float(obtained / max_marks) * 100, 2)
-            grade_label = grade_for(subject_percentage)
-            is_pass = (obtained >= pass_marks) and not failed_separate_pass
-            item = {
-                "subject": str(schedule.subject_id),
-                "subject_name": schedule.subject.name,
-                "marks_obtained": float(obtained),
-                "max_marks": float(max_marks),
-                "percentage": subject_percentage,
-                "grade": grade_label,
-                "is_absent": False,
-                "is_pass": is_pass,
-                **extra,
-            }
-            if has_components:
-                item["components"] = components_breakdown
-            breakdown.append(item)
-            total_obtained += obtained
-            total_max += max_marks
-            if not is_pass:
-                any_fail = True
-
-        if not participated or total_max == 0:
-            results[student.id] = None
-            continue
-
-        overall_percentage = round(float(total_obtained / total_max) * 100, 2)
-        overall_grade = grade_for(overall_percentage)
-
-        results[student.id] = {
-            "total_marks_obtained": total_obtained,
-            "total_max_marks": total_max,
-            "percentage": Decimal(str(overall_percentage)),
-            "overall_grade": overall_grade or "",
-            "is_pass": not any_fail,
-            "subject_breakdown": breakdown,
-        }
-
-    return results
+    return results_for(examination, students)
 
 
 def _build_portal_link(path):
@@ -653,105 +325,108 @@ def _queue_result_published_notifications(examination, student_ids):
             queue_email(to_email=recipient["email"], subject=subject, body=body)
 
 
-def publish_examination(examination):
-    """
-    Atomically snapshots every participating student's result into
-    ExamResult, marks the examination published, and queues a
-    result-published notification (see _queue_result_published_notifications)
-    for each newly-published student's eligible recipients - all in the
-    same transaction. "Participating" means having at least one ExamMark
-    row across this examination's schedules - students never marked for
-    any of its subjects are not included, and never notified.
+class IncompleteMarks(serializers.ValidationError):
+    """Publishing was refused because some required marks are missing. ``report`` says which."""
 
-    If ANYTHING fails - including a genuine error while queuing
-    notifications - nothing is partially published (single transaction):
-    no ExamResult rows, no is_published flag, and no EmailOutboxEvent rows
-    survive. Actual email DELIVERY, by contrast, can never roll this back -
-    queue_email() only writes a row and defers dispatch via
-    transaction.on_commit(), so the Celery task that really sends the
-    email only ever runs after this transaction has already committed.
+    def __init__(self, report):
+        self.report = report
+        super().__init__({
+            "non_field_errors": [
+                f"{report['missing']} mark(s) are still missing. Enter them, or mark the student absent, medical "
+                "or exempt, before publishing."
+            ],
+            "code": "incomplete_marks",
+            "missing": report["missing"],
+            "gaps": report["gaps"][:50],
+        })
 
-    Raises serializers.ValidationError if the examination is already
-    published or has no schedules/marks at all.
+
+def publish_examination(examination, *, incomplete_reason="", on_incomplete=None):
     """
+    Atomically snapshots every participating student's result into ExamResult, marks the examination published,
+    and queues the result-published notifications, all in one transaction (see _queue_result_published_notifications).
+
+    Before anything is written, every required student must have marks or an explicit status on every paper
+    (examinations.results.completeness). If marks are missing, publishing is refused with IncompleteMarks, unless
+    ``incomplete_reason`` is given: then the gaps are published as before (the paper does not count for that
+    student) and the caller records the reason and the gaps in the audit log. Returns the examination; its ``completeness_report`` says what was missing.
+
+    ``on_incomplete(examination, report, reason)`` is called inside the same transaction, after the results are
+    written, whenever marks were missing and a reason allowed publishing. It must record the exception (and raise if
+    it cannot): an exception that raises rolls the whole publish back, so results never go out without their record.
+
+    The examination row is locked for the whole publish, so two people publishing at once cannot both succeed:
+    the second sees it already published.
+    """
+    from django.db import IntegrityError
     from django.utils import timezone
 
-    from .models import ExamMark, ExamResult
+    from .models import ExamMark, ExamResult, Examination
+    from .results import completeness, results_for
 
-    if examination.is_published:
-        raise serializers.ValidationError({"non_field_errors": ["This examination is already published."]})
+    try:
+        with transaction.atomic():
+            examination = Examination.objects.select_for_update().get(pk=examination.pk)
+            if examination.is_published:
+                raise serializers.ValidationError({"non_field_errors": ["This examination is already published."]})
 
-    from .malpractice import undecided_count
+            from .malpractice import undecided_count
 
-    open_cases = undecided_count(examination)
-    if open_cases:
-        raise serializers.ValidationError(
-            {"non_field_errors": [f"{open_cases} malpractice case(s) are still undecided. Decide them before publishing."]}
-        )
-
-    student_ids = (
-        ExamMark.objects.filter(exam_schedule__examination=examination)
-        .values_list("student_id", flat=True)
-        .distinct()
-    )
-    if not student_ids:
-        raise serializers.ValidationError(
-            {"non_field_errors": ["No marks have been entered for this examination yet."]}
-        )
-
-    from students.models import Student
-
-    with transaction.atomic():
-        students = list(Student.objects.filter(id__in=student_ids))
-        # calculate_examination_results_bulk() (not
-        # calculate_student_examination_result() in a loop) - see its
-        # docstring: same calculation semantics, but schedules/marks/grade
-        # boundaries are each loaded ONCE for the whole examination instead
-        # of once per student.
-        results_by_student = calculate_examination_results_bulk(examination, students)
-
-        published_student_ids = []
-        results_to_create = []
-        for student in students:
-            result = results_by_student.get(student.id)
-            if result is None:
-                continue
-            results_to_create.append(
-                ExamResult(
-                    examination=examination,
-                    student=student,
-                    academic_year=examination.academic_year,
-                    total_marks_obtained=result["total_marks_obtained"],
-                    total_max_marks=result["total_max_marks"],
-                    percentage=result["percentage"],
-                    overall_grade=result["overall_grade"],
-                    is_pass=result["is_pass"],
-                    subject_breakdown=result["subject_breakdown"],
+            open_cases = undecided_count(examination)
+            if open_cases:
+                raise serializers.ValidationError(
+                    {"non_field_errors": [f"{open_cases} malpractice case(s) are still undecided. Decide them before publishing."]}
                 )
+
+            student_ids = list(
+                ExamMark.objects.filter(exam_schedule__examination=examination).values_list("student_id", flat=True).distinct()
             )
-            published_student_ids.append(student.id)
+            if not student_ids:
+                raise serializers.ValidationError({"non_field_errors": ["No marks have been entered for this examination yet."]})
 
-        # bulk_create() is safe here: ExamResult has no custom save(), no
-        # clean()/full_clean() call, and no connected signals (verified by
-        # inspection - unlike GradeBoundary, which does call full_clean()
-        # in its own save()). The unique_together=("examination","student")
-        # constraint is still enforced by Postgres at INSERT time either
-        # way, and each row here is for a distinct student, so no
-        # intra-batch collision is possible.
-        ExamResult.objects.bulk_create(results_to_create)
+            report = completeness(examination)
+            reason = (incomplete_reason or "").strip()
+            if not report["complete"] and not reason:
+                raise IncompleteMarks(report)
 
-        examination.is_published = True
-        examination.published_at = timezone.now()
-        examination.save(update_fields=["is_published", "published_at", "updated_at"])
+            from students.models import Student
 
-        # queue_email() (see notifications.services) now handles a
-        # post-commit Celery dispatch failure centrally - it logs and
-        # swallows it there, so no CeleryError handling is needed here
-        # anymore. A genuine error raised directly by this call (a real
-        # DB/programming error, not a dispatch failure) still propagates
-        # and rolls back this entire block, exactly as before.
-        _queue_result_published_notifications(examination, published_student_ids)
+            students = list(Student.objects.filter(id__in=student_ids))
+            results_by_student = results_for(examination, students)
 
+            published_student_ids, results_to_create = [], []
+            for student in students:
+                result = results_by_student.get(student.id)
+                if result is None:
+                    continue
+                results_to_create.append(ExamResult(
+                    examination=examination, student=student, academic_year=examination.academic_year,
+                    total_marks_obtained=result["total_marks_obtained"], total_max_marks=result["total_max_marks"],
+                    percentage=result["percentage"], overall_grade=result["overall_grade"], is_pass=result["is_pass"],
+                    subject_breakdown=result["subject_breakdown"],
+                ))
+                published_student_ids.append(student.id)
+            ExamResult.objects.bulk_create(results_to_create)
+
+            examination.is_published = True
+            examination.published_at = timezone.now()
+            examination.save(update_fields=["is_published", "published_at", "updated_at"])
+            if not report["complete"] and on_incomplete is not None:
+                on_incomplete(examination, report, reason)
+            # Only outbox rows are written here; the emails go out after commit (see queue_email).
+            _queue_result_published_notifications(examination, published_student_ids)
+    except IntegrityError:
+        # The transaction is rolled back. Work out why from what is in the database now, outside it.
+        logger.exception("Integrity error while publishing examination %s", examination.pk)
+        if Examination.objects.filter(pk=examination.pk, is_published=True).exists():
+            raise serializers.ValidationError({"non_field_errors": ["These results were just published by someone else."]})
+        if ExamResult.objects.filter(examination_id=examination.pk).exists():
+            raise serializers.ValidationError({"non_field_errors": [
+                "Results already exist for this examination although it is not marked published. Nothing was changed; "
+                "ask support to check this examination."
+            ]})
+        raise serializers.ValidationError({"non_field_errors": ["The results could not be published. Nothing was changed; try again."]})
+    examination.completeness_report = report
     return examination
 
 
@@ -832,8 +507,10 @@ def calculate_gpa(subject_breakdown, academic_year):
         str(sub.id): sub for sub in Subject.objects.filter(id__in=subject_ids)
     }
 
-    weighted_points = 0.0
-    total_credits = 0.0
+    from .results import round_pct
+
+    weighted_points = Decimal("0")
+    total_credits = Decimal("0")
 
     for item in subject_breakdown:
         if item.get("is_absent") or item.get("percentage") is None or item.get("grade") is None:
@@ -856,17 +533,17 @@ def calculate_gpa(subject_breakdown, academic_year):
             return None
 
         sub_obj = subjects_by_id.get(str(item.get("subject")))
-        credits = float(sub_obj.credits) if sub_obj and sub_obj.credits is not None else 1.0
+        credits = Decimal(str(sub_obj.credits)) if sub_obj and sub_obj.credits is not None else Decimal("1")
         if credits <= 0:
             continue
 
-        weighted_points += float(matching_boundary.grade_point) * credits
+        weighted_points += Decimal(str(matching_boundary.grade_point)) * credits
         total_credits += credits
 
     if total_credits == 0:
         return None
 
-    return round(weighted_points / total_credits, 2)
+    return float(round_pct(weighted_points / total_credits))
 
 
 def get_student_attendance_summary(student_id, academic_year=None):
@@ -1071,18 +748,12 @@ def get_student_term_weightage_summary(student_id, academic_year, level_id=None)
         )
     }
 
-    boundaries = list(
-        GradeBoundary.objects.filter(academic_year=academic_year).order_by("-min_percentage")
-    )
+    from .results import Grading, dec, round_pct
+
+    grading = Grading(academic_year)
 
     def grade_for(pct):
-        if pct is None:
-            return None
-        exact = Decimal(str(pct))
-        for b in boundaries:
-            if b.min_percentage <= exact <= b.max_percentage:
-                return b.grade_label
-        return None
+        return grading.grade(pct)[0] if pct is not None else None
 
     subject_map = {}
     exam_info_list = []
@@ -1111,7 +782,9 @@ def get_student_term_weightage_summary(student_id, academic_year, level_id=None)
                     "terms": [],
                 }
             s_pct = sub.get("percentage")
-            weighted_pct = round((s_pct * w_pct) / 100.0, 2) if s_pct is not None else None
+            weighted_pct = (
+                float(round_pct(dec(s_pct) * w.weightage_percentage / 100)) if s_pct is not None else None
+            )
             subject_map[sub_id]["terms"].append(
                 {
                     "examination_id": str(exam.id),
@@ -1129,10 +802,10 @@ def get_student_term_weightage_summary(student_id, academic_year, level_id=None)
     for sub_id, data in subject_map.items():
         valid_terms = [t for t in data["terms"] if t["weighted_percentage"] is not None]
         if valid_terms:
-            sub_weightage_sum = sum(t["weightage"] for t in valid_terms)
-            weighted_total = sum(t["weighted_percentage"] for t in valid_terms)
+            sub_weightage_sum = sum((dec(t["weightage"]) for t in valid_terms), Decimal("0"))
+            weighted_total = sum((dec(t["weighted_percentage"]) for t in valid_terms), Decimal("0"))
             consolidated_pct = (
-                round((weighted_total / sub_weightage_sum) * 100.0, 2)
+                float(round_pct(weighted_total / sub_weightage_sum * 100))
                 if sub_weightage_sum > 0
                 else 0.0
             )
@@ -1151,7 +824,7 @@ def get_student_term_weightage_summary(student_id, academic_year, level_id=None)
             overall_weighted_sums.append(consolidated_pct)
 
     overall_pct = (
-        round(sum(overall_weighted_sums) / len(overall_weighted_sums), 2)
+        float(round_pct(sum((dec(p) for p in overall_weighted_sums), Decimal("0")) / len(overall_weighted_sums)))
         if overall_weighted_sums
         else None
     )
@@ -1260,22 +933,21 @@ def build_student_report_card(student, academic_year=None):
             "published_at": res.published_at.isoformat() if res.published_at else None,
         })
 
-    overall_percentage = (
-        round(float(total_obtained_sum / total_max_sum) * 100, 2)
-        if total_max_sum > 0
-        else None
-    )
+    from .results import dec, percent, round_pct
+
+    # Same rounding as published results (examinations.results): Decimal, half up, 2 places.
+    overall_pct_exact = percent(total_obtained_sum, total_max_sum) if total_max_sum > 0 else None
+    overall_percentage = float(overall_pct_exact) if overall_pct_exact is not None else None
     overall_grade = None
-    if overall_percentage is not None:
-        exact_pct = Decimal(str(overall_percentage))
+    if overall_pct_exact is not None:
         for b in boundaries:
-            if b.min_percentage <= exact_pct <= b.max_percentage:
+            if b.min_percentage <= overall_pct_exact <= b.max_percentage:
                 overall_grade = b.grade_label
                 break
 
     overall_gpa = None
     if has_gp and exam_gpas and len(exam_gpas) == len(examinations_data):
-        overall_gpa = round(sum(exam_gpas) / len(exam_gpas), 2)
+        overall_gpa = float(round_pct(sum((dec(g) for g in exam_gpas), Decimal("0")) / len(exam_gpas)))
 
     all_passed = bool(examinations_data) and all(e["is_pass"] for e in examinations_data)
 
@@ -1375,14 +1047,12 @@ def build_student_transcript(student):
             "promotion": promotion,
         })
 
-    cumulative_percentage = (
-        round(float(total_obtained_all / total_max_all) * 100, 2)
-        if total_max_all > 0
-        else None
-    )
+    from .results import dec, percent, round_pct
+
+    cumulative_percentage = float(percent(total_obtained_all, total_max_all)) if total_max_all > 0 else None
 
     cgpa = (
-        round(sum(valid_year_gpas) / len(valid_year_gpas), 2)
+        float(round_pct(sum((dec(g) for g in valid_year_gpas), Decimal("0")) / len(valid_year_gpas)))
         if (valid_year_gpas and len(valid_year_gpas) == len(years_data))
         else None
     )

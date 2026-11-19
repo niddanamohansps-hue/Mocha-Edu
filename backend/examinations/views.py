@@ -1,3 +1,5 @@
+import logging
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -48,6 +50,8 @@ from .services import (
     user_can_access_student_result,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class ExamTypeViewSet(viewsets.ModelViewSet):
     queryset = ExamType.objects.all()
@@ -69,6 +73,8 @@ class ExaminationViewSet(viewsets.ModelViewSet):
             perm = HasPermission("view_examinations")
         elif self.action == "publish":
             perm = HasPermission("publish_results")
+        elif self.action == "marks_completeness":
+            perm = HasPermission("view_examinations")
         elif self.action == "request_publication":
             perm = HasPermission("manage_examinations")
         else:
@@ -100,7 +106,7 @@ class ExaminationViewSet(viewsets.ModelViewSet):
 
             raise ValidationError({"non_field_errors": ["A published examination cannot be deleted."]})
         exam_id, name = instance.id, instance.name
-        instance.delete()
+        _delete_or_refuse(instance, "examination")
         log_action(self.request, action="examination_deleted", model_name="Examination", object_id=exam_id, changes={"name": name})
 
     @action(detail=True, methods=["post"], url_path="request-publication")
@@ -160,14 +166,28 @@ class ExaminationViewSet(viewsets.ModelViewSet):
             if requester == request.user.id:
                 return Response({"error": "You asked for these results to be published, so someone else must publish them."},
                                 status=status.HTTP_400_BAD_REQUEST)
+        # Publishing with marks still missing needs a stated reason; it is written to the audit log with the gaps.
+        incomplete_reason = str(request.data.get("incomplete_reason") or "").strip()[:500]
+
+        def record_exception(exam, report, reason):
+            # Inside the publish transaction: if this record cannot be written, nothing is published.
+            from core.audit import log_action_required
+
+            log_action_required(
+                request, action="results_published_with_missing_marks", model_name="Examination", object_id=exam.id,
+                changes={"reason": reason, "missing": report["missing"],
+                         "gaps": [{k: g[k] for k in ("schedule", "subject", "student", "reason")} for g in report["gaps"][:200]]},
+            )
+
         try:
-            publish_examination(examination)
+            publish_examination(examination, incomplete_reason=incomplete_reason, on_incomplete=record_exception)
         except Exception as exc:
             from rest_framework.exceptions import ValidationError
 
             if isinstance(exc, ValidationError):
                 raise
-            raise ValidationError({"non_field_errors": [str(exc)]})
+            logger.exception("Publishing examination %s failed", examination.pk)
+            raise ValidationError({"non_field_errors": ["The results could not be published. Nothing was changed; try again."]})
 
         Examination.objects.filter(pk=examination.pk).update(published_by_user_id=request.user.id)
         examination.refresh_from_db()
@@ -176,6 +196,29 @@ class ExaminationViewSet(viewsets.ModelViewSet):
             changes={"name": examination.name, "result_count": ExamResult.objects.filter(examination=examination).count()},
         )
         return Response(ExaminationSerializer(examination).data)
+
+    @action(detail=True, methods=["get"], url_path="marks-completeness")
+    def marks_completeness(self, request, pk=None):
+        """Which required marks are still missing (read only). Publishing is refused while any are."""
+        from .results import completeness
+
+        return Response(completeness(self.get_object()))
+
+
+def _delete_or_refuse(instance, what, as_response=False):
+    """Deletes, unless marks (protected evidence) depend on it. Then nothing is deleted and the user is told why."""
+    from django.db.models import ProtectedError
+    from rest_framework.exceptions import ValidationError
+
+    try:
+        with transaction.atomic():
+            instance.delete()
+    except ProtectedError:
+        message = "Marks have been entered for this {0}, so it cannot be deleted. Marks and their history are kept as a record.".format(what)
+        if as_response:
+            return Response({"error": message}, status=status.HTTP_409_CONFLICT)
+        raise ValidationError({"non_field_errors": [message]})
+    return None
 
 
 def _marks_blocked(request, schedule):
@@ -401,7 +444,9 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
             )
 
         schedule_id, examination_id = instance.id, instance.examination_id
-        instance.delete()
+        refused = _delete_or_refuse(instance, "paper", as_response=True)
+        if refused:
+            return refused
         log_action(
             request, action="exam_schedule_deleted", model_name="ExamSchedule", object_id=schedule_id,
             changes={"examination": str(examination_id)},
@@ -637,7 +682,7 @@ class ExamScheduleComponentViewSet(viewsets.ModelViewSet):
             from rest_framework.exceptions import ValidationError
             raise ValidationError({"non_field_errors": ["Cannot delete components of a published examination."]})
         comp_id, name = instance.id, instance.name
-        instance.delete()
+        _delete_or_refuse(instance, "part of the paper")
         log_action(
             self.request, action="exam_component_deleted", model_name="ExamScheduleComponent",
             object_id=comp_id, changes={"name": name},

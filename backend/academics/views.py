@@ -40,7 +40,7 @@ class ProtectedDeleteMixin:
             return Response({"non_field_errors": [PROTECTED_DELETE_MESSAGE]}, status=status.HTTP_400_BAD_REQUEST)
 
 
-class ProgramViewSet(viewsets.ModelViewSet):
+class ProgramViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
     queryset = Program.objects.all().prefetch_related("levels__sections")
     serializer_class = ProgramSerializer
 
@@ -94,7 +94,7 @@ class SectionViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
         return [permissions.IsAuthenticated(), HasPermission("view_section")]
 
 
-class SubjectViewSet(viewsets.ModelViewSet):
+class SubjectViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
     queryset = Subject.objects.all().select_related("level")
     serializer_class = SubjectSerializer
 

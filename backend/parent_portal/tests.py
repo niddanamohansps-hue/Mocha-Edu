@@ -154,6 +154,10 @@ class ParentPortalFixtureMixin:
             ExamMark.objects.create(
                 exam_schedule=self.exam_schedule, student=self.student2, marks_obtained=Decimal("30")
             )
+            # student3 is in the same section, so needs a mark before the examination can be published.
+            ExamMark.objects.create(
+                exam_schedule=self.exam_schedule, student=self.student3, marks_obtained=Decimal("55")
+            )
             publish_examination(self.examination)
 
         self.parent1_user, self.parent1 = self._make_parent("pp_parent1", "Pat", "Guardian")

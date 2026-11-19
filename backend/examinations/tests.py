@@ -59,6 +59,8 @@ class ExamFixtureMixin:
 
     def setUp(self):
         self.school = self._build_school()
+        # Registered at once, so the schema is dropped even when a later setUp step fails (tearDown would not run).
+        self.addCleanup(self._drop_school)
 
         with tenant_context(self.school):
             program = Program.objects.create(name="High School", code="HSEX")
@@ -155,6 +157,12 @@ class ExamFixtureMixin:
             )
 
     def tearDown(self):
+        self._drop_school()
+
+    def _drop_school(self):
+        if getattr(self, "_school_dropped", False):
+            return
+        self._school_dropped = True
         connection.set_schema_to_public()
         self.school.delete(force_drop=True)
 
@@ -525,6 +533,7 @@ class ExamAuthorizationTest(ExamFixtureMixin, TransactionTestCase):
     def test_student_can_view_own_results_only_after_publication(self):
         with tenant_context(self.school):
             ExamMark.objects.create(exam_schedule=self.schedule, student=self.student, marks_obtained=80)
+            ExamMark.objects.create(exam_schedule=self.schedule, student=self.student2, marks_obtained=60)
         owner_client = self._client_as(self.owner_user)
         owner_client.post(f"/api/examinations/examinations/{self.examination.id}/publish/", HTTP_HOST=self.DOMAIN)
 
@@ -539,6 +548,7 @@ class ExamAuthorizationTest(ExamFixtureMixin, TransactionTestCase):
     def test_student_cannot_view_another_students_results_idor(self):
         with tenant_context(self.school):
             ExamMark.objects.create(exam_schedule=self.schedule, student=self.student, marks_obtained=80)
+            ExamMark.objects.create(exam_schedule=self.schedule, student=self.student2, marks_obtained=60)
         owner_client = self._client_as(self.owner_user)
         owner_client.post(f"/api/examinations/examinations/{self.examination.id}/publish/", HTTP_HOST=self.DOMAIN)
 
@@ -632,6 +642,7 @@ class ExamPermissionTest(ExamFixtureMixin, TransactionTestCase):
         with tenant_context(self.school):
             schedule = self._create_schedule()
             ExamMark.objects.create(exam_schedule=schedule, student=self.student, marks_obtained=80)
+            ExamMark.objects.create(exam_schedule=schedule, student=self.student2, marks_obtained=60)
         owner_client = self._client_as(self.owner_user)
         owner_client.post(f"/api/examinations/examinations/{self.examination.id}/publish/", HTTP_HOST=self.DOMAIN)
 
@@ -724,6 +735,7 @@ class ExamAuditTest(ExamFixtureMixin, TransactionTestCase):
         schedule = self._create_schedule()
         with tenant_context(self.school):
             ExamMark.objects.create(exam_schedule=schedule, student=self.student, marks_obtained=80)
+            ExamMark.objects.create(exam_schedule=schedule, student=self.student2, marks_obtained=60)
         owner_client = self._client_as(self.owner_user)
         owner_client.post(f"/api/examinations/examinations/{self.examination.id}/publish/", HTTP_HOST=self.DOMAIN)
         self.assertIn("results_published", self._actions())
@@ -757,6 +769,7 @@ class ExamReportsTest(ExamFixtureMixin, TransactionTestCase):
         schedule = self._create_schedule()
         with tenant_context(self.school):
             ExamMark.objects.create(exam_schedule=schedule, student=self.student, marks_obtained=80)
+            ExamMark.objects.create(exam_schedule=schedule, student=self.student2, marks_obtained=60)
         owner_client = self._client_as(self.owner_user)
         owner_client.post(f"/api/examinations/examinations/{self.examination.id}/publish/", HTTP_HOST=self.DOMAIN)
 
@@ -894,8 +907,9 @@ class ExamResultNotificationTest(ExamFixtureMixin, TransactionTestCase):
         the notification queuing is genuinely inside the same atomic unit,
         not a separate side-channel write.
 
-        Patches calculate_examination_results_bulk() (Phase 9G's bulk
-        calculation entry point used by publish_examination()), not
+        Patches examinations.results.results_for() (the result engine
+        publish_examination() calls since Phase 1; previously Phase 9G's
+        calculate_examination_results_bulk()), not
         calculate_student_examination_result() - the latter is no longer
         on publish_examination()'s call path (it remains, untouched, as
         the standalone per-student calculation seed_demo_school.py calls
@@ -906,7 +920,7 @@ class ExamResultNotificationTest(ExamFixtureMixin, TransactionTestCase):
         from notifications.models import EmailOutboxEvent
 
         with mock.patch(
-            "examinations.services.calculate_examination_results_bulk",
+            "examinations.results.results_for",
             side_effect=RuntimeError("boom"),
         ):
             resp = self._publish()
@@ -1032,6 +1046,8 @@ class ExamPublicationBulkOptimizationTests(ExamFixtureMixin, TransactionTestCase
     def test_result_correct_across_multiple_subjects(self):
         self._mark(self.schedule1, self.student, marks_obtained=Decimal("80"))
         self._mark(self.schedule2, self.student, marks_obtained=Decimal("60"))
+        self._mark(self.schedule1, self.student2, marks_obtained=Decimal("50"))
+        self._mark(self.schedule2, self.student2, marks_obtained=Decimal("45"))
 
         from .services import publish_examination
 
@@ -1051,7 +1067,9 @@ class ExamPublicationBulkOptimizationTests(ExamFixtureMixin, TransactionTestCase
         self._mark(self.schedule1, self.student, marks_obtained=Decimal("80"))
         self._mark(self.schedule2, self.student, marks_obtained=Decimal("60"))
         self._mark(self.schedule1, self.student2, marks_obtained=Decimal("30"))
-        # student2 has no mark at all on schedule2 - "not applicable", not a zero.
+        # student2 does not take schedule2's subject - "not applicable", not a zero. Since Phase 1 that is
+        # recorded explicitly as exempt (a missing row would block publication).
+        self._mark(self.schedule2, self.student2, attendance="exempt")
 
         from .services import publish_examination
 
@@ -1076,6 +1094,11 @@ class ExamPublicationBulkOptimizationTests(ExamFixtureMixin, TransactionTestCase
         """Fixture boundaries: F [0, 39.99], B [40, 89.99], A+ [90, 100].
         Using a single 100-mark schedule makes percentage == marks_obtained,
         so these are exact-edge values, not approximations."""
+        # Keep it a single-paper examination, as described: drop the unused second paper.
+        with tenant_context(self.school):
+            ExamSchedule.objects.filter(id=self.schedule2.id).delete()
+        self._mark(self.schedule1, self.student, marks_obtained=Decimal("55"))
+        self._mark(self.schedule1, self.student2, marks_obtained=Decimal("65"))
         edge_students = []
         for i, marks in enumerate(["39.99", "40.00", "89.99", "90.00"]):
             with tenant_context(self.school):
@@ -1103,6 +1126,8 @@ class ExamPublicationBulkOptimizationTests(ExamFixtureMixin, TransactionTestCase
     def test_absent_and_zero_marks_handled_correctly(self):
         self._mark(self.schedule1, self.student, is_absent=True)
         self._mark(self.schedule2, self.student, marks_obtained=Decimal("0"))
+        self._mark(self.schedule1, self.student2, marks_obtained=Decimal("50"))
+        self._mark(self.schedule2, self.student2, marks_obtained=Decimal("50"))
 
         from .services import publish_examination
 
@@ -1124,6 +1149,9 @@ class ExamPublicationBulkOptimizationTests(ExamFixtureMixin, TransactionTestCase
         """other_student has no ExamMark for this examination at all -
         publication must produce no ExamResult for them."""
         self._mark(self.schedule1, self.student, marks_obtained=Decimal("80"))
+        self._mark(self.schedule2, self.student, marks_obtained=Decimal("70"))
+        self._mark(self.schedule1, self.student2, marks_obtained=Decimal("50"))
+        self._mark(self.schedule2, self.student2, marks_obtained=Decimal("50"))
 
         from .services import publish_examination
 
@@ -1140,17 +1168,24 @@ class ExamPublicationBulkOptimizationTests(ExamFixtureMixin, TransactionTestCase
         guards against ever re-entering the write loop. Confirms the bulk
         rewrite preserves this create-only, single-pass write behavior."""
         self._mark(self.schedule1, self.student, marks_obtained=Decimal("80"))
+        self._mark(self.schedule2, self.student, marks_obtained=Decimal("70"))
+        self._mark(self.schedule1, self.student2, marks_obtained=Decimal("50"))
+        self._mark(self.schedule2, self.student2, marks_obtained=Decimal("50"))
 
         from .services import publish_examination
 
         with tenant_context(self.school):
             publish_examination(Examination.objects.get(id=self.examination.id))
-            self.assertEqual(ExamResult.objects.filter(examination=self.examination).count(), 1)
+            # One row per student in the section (both must be marked since Phase 1).
+            self.assertEqual(ExamResult.objects.filter(examination=self.examination).count(), 2)
 
     # --- G. Re-publication / idempotency -------------------------------------
 
     def test_republish_rejected_and_results_unchanged(self):
         self._mark(self.schedule1, self.student, marks_obtained=Decimal("80"))
+        self._mark(self.schedule2, self.student, marks_obtained=Decimal("70"))
+        self._mark(self.schedule1, self.student2, marks_obtained=Decimal("50"))
+        self._mark(self.schedule2, self.student2, marks_obtained=Decimal("50"))
 
         from rest_framework import serializers as drf_serializers
 
@@ -1165,7 +1200,7 @@ class ExamPublicationBulkOptimizationTests(ExamFixtureMixin, TransactionTestCase
             with self.assertRaises(drf_serializers.ValidationError):
                 publish_examination(exam)
 
-            self.assertEqual(ExamResult.objects.filter(examination=self.examination).count(), 1)
+            self.assertEqual(ExamResult.objects.filter(examination=self.examination).count(), 2)
             self.assertEqual(
                 ExamResult.objects.get(examination=self.examination, student=self.student).id, first_result_id,
             )
@@ -1193,17 +1228,18 @@ class ExamPublicationBulkOptimizationTests(ExamFixtureMixin, TransactionTestCase
         def _make_exam_with_students(n, label):
             with tenant_context(self.school):
                 exam_type = ExamType.objects.create(name=f"Scale{label}", order=1)
+                section = Section.objects.create(level=self.level, name=f"Scale{label}", capacity=100)
                 exam = Examination.objects.create(
                     academic_year="2026", name=f"Scale {label}", exam_type=exam_type,
                     start_date=datetime.date(2026, 6, 1), end_date=datetime.date(2026, 6, 10),
                 )
                 sched1 = ExamSchedule.objects.create(
-                    examination=exam, academic_year="2026", subject=self.subject, section=self.section_a,
+                    examination=exam, academic_year="2026", subject=self.subject, section=section,
                     date=datetime.date(2026, 6, 2), start_time=datetime.time(9, 0), end_time=datetime.time(10, 0),
                     max_marks=Decimal("100"), pass_marks=Decimal("40"),
                 )
                 sched2 = ExamSchedule.objects.create(
-                    examination=exam, academic_year="2026", subject=self.second_subject, section=self.section_a,
+                    examination=exam, academic_year="2026", subject=self.second_subject, section=section,
                     date=datetime.date(2026, 6, 3), start_time=datetime.time(9, 0), end_time=datetime.time(10, 0),
                     max_marks=Decimal("100"), pass_marks=Decimal("40"),
                 )
@@ -1212,7 +1248,7 @@ class ExamPublicationBulkOptimizationTests(ExamFixtureMixin, TransactionTestCase
                     profile = Profile.objects.create(first_name=f"{label}{i}", last_name="Student")
                     student = Student.objects.create(profile=profile, enrollment_id=f"ENR-SCALE{label}-{i}", status="active")
                     StudentLevel.objects.create(
-                        student=student, level=self.section_a.level, section=self.section_a,
+                        student=student, level=self.section_a.level, section=section,
                         academic_year="2026", is_current=True,
                     )
                     ExamMark.objects.create(exam_schedule=sched1, student=student, marks_obtained=Decimal("75"))
@@ -1284,6 +1320,9 @@ class ReportCardAndTranscriptTests(ExamFixtureMixin, TransactionTestCase):
             # Enter marks: Subject 1: 95% (A+, gp 4.0, cr 1.0), Subject 2: 70% (B, gp 3.0, cr 2.0)
             ExamMark.objects.create(exam_schedule=self.sched1, student=self.student, marks_obtained=Decimal("95"))
             ExamMark.objects.create(exam_schedule=self.sched2, student=self.student, marks_obtained=Decimal("70"))
+            # The other section-A student is marked too, so the examination is complete.
+            ExamMark.objects.create(exam_schedule=self.sched1, student=self.student2, marks_obtained=Decimal("50"))
+            ExamMark.objects.create(exam_schedule=self.sched2, student=self.student2, marks_obtained=Decimal("50"))
 
             from .services import publish_examination
             from unittest import mock

@@ -192,9 +192,10 @@ class ExamMark(models.Model):
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    exam_schedule = models.ForeignKey(ExamSchedule, on_delete=models.CASCADE, related_name="marks")
+    # PROTECT: marks are evidence. A paper, student or examination with marks cannot be deleted.
+    exam_schedule = models.ForeignKey(ExamSchedule, on_delete=models.PROTECT, related_name="marks")
     student = models.ForeignKey(
-        "students.Student", on_delete=models.CASCADE, related_name="exam_marks"
+        "students.Student", on_delete=models.PROTECT, related_name="exam_marks"
     )
     class Attendance(models.TextChoices):
         PRESENT = "present", "Present"
@@ -251,7 +252,7 @@ class ExamMarkChange(models.Model):
         MODERATION = "moderation", "Moderation"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    mark = models.ForeignKey(ExamMark, on_delete=models.CASCADE, related_name="changes")
+    mark = models.ForeignKey(ExamMark, on_delete=models.PROTECT, related_name="changes")
     kind = models.CharField(max_length=12, choices=Kind.choices)
     old_marks = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
     new_marks = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
@@ -278,7 +279,7 @@ class RecheckRequest(models.Model):
         REJECTED = "rejected", "Rejected"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    mark = models.ForeignKey(ExamMark, on_delete=models.CASCADE, related_name="rechecks")
+    mark = models.ForeignKey(ExamMark, on_delete=models.PROTECT, related_name="rechecks")
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     reason = models.CharField(max_length=1000)
     original_marks = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
@@ -327,7 +328,7 @@ class ExamComponentMark(models.Model):
         ExamMark, on_delete=models.CASCADE, related_name="component_marks"
     )
     component = models.ForeignKey(
-        ExamScheduleComponent, on_delete=models.CASCADE, related_name="student_marks"
+        ExamScheduleComponent, on_delete=models.PROTECT, related_name="student_marks"
     )
     marks_obtained = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
     is_absent = models.BooleanField(default=False)
@@ -363,9 +364,9 @@ class ExamResult(models.Model):
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    examination = models.ForeignKey(Examination, on_delete=models.CASCADE, related_name="results")
+    examination = models.ForeignKey(Examination, on_delete=models.PROTECT, related_name="results")
     student = models.ForeignKey(
-        "students.Student", on_delete=models.CASCADE, related_name="exam_results"
+        "students.Student", on_delete=models.PROTECT, related_name="exam_results"
     )
     academic_year = models.CharField(max_length=20)
     academic_year_ref = models.ForeignKey(

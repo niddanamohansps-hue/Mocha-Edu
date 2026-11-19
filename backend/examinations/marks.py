@@ -170,6 +170,7 @@ def refresh_published_result(examination, student):
     result = calculate_student_examination_result(examination, student)
     if result is None:
         return None
+    ExamResult.objects.select_for_update().filter(examination=examination, student=student).exists()
     ExamResult.objects.filter(examination=examination, student=student).update(
         total_marks_obtained=result["total_marks_obtained"],
         total_max_marks=result["total_max_marks"],
@@ -179,6 +180,18 @@ def refresh_published_result(examination, student):
         subject_breakdown=result["subject_breakdown"],
     )
     return result
+
+
+def _scored_in_parts(mark):
+    """A paper marked part by part: its result is the sum of the parts, so changing the single total would not
+    change the result. Rechecks of such papers are refused rather than accepted with no effect."""
+    return mark.exam_schedule.components.exists() and mark.component_marks.exists()
+
+
+PARTS_RECHECK_MESSAGE = (
+    "This paper is marked in parts (for example theory and practical), and its result is the total of the parts. "
+    "Rechecking part marks is not supported yet."
+)
 
 
 def _locked_mark(mark_id):
@@ -196,11 +209,16 @@ def apply_grace(mark, grace, reason, user_id):
         raise serializers.ValidationError({"reason": ["Give a reason for grace marks."]})
     if grace < 0:
         raise serializers.ValidationError({"grace_marks": ["Grace marks cannot be negative."]})
-    if mark.attendance != "present" or mark.marks_obtained is None:
+    from .results import paper_maximum, raw_marks
+
+    # The same marks and maximum the result uses (for a paper in parts: the sum of its parts).
+    raw = raw_marks(mark, mark.exam_schedule) if mark.attendance == "present" and not mark.is_absent else None
+    if raw is None:
         raise serializers.ValidationError({"grace_marks": ["Grace marks need entered marks for a student who sat the exam."]})
-    room = mark.exam_schedule.max_marks - mark.marks_obtained
+    maximum = paper_maximum(mark.exam_schedule)
+    room = maximum - raw
     if grace > room:
-        raise serializers.ValidationError({"grace_marks": [f"At most {room} grace marks fit under the maximum of {mark.exam_schedule.max_marks}."]})
+        raise serializers.ValidationError({"grace_marks": [f"At most {room} grace marks fit under the maximum of {maximum}."]})
     if _same(grace, mark.grace_marks):
         return mark
     ExamMarkChange.objects.create(
@@ -224,6 +242,8 @@ def request_recheck(mark, reason, user_id):
         raise serializers.ValidationError({"non_field_errors": ["A recheck can be asked for once results are published."]})
     if mark.attendance != "present" or mark.marks_obtained is None:
         raise serializers.ValidationError({"non_field_errors": ["Only marks that were entered can be re-checked."]})
+    if _scored_in_parts(mark):
+        raise serializers.ValidationError({"non_field_errors": [PARTS_RECHECK_MESSAGE]})
     if mark.rechecks.filter(status=RecheckRequest.Status.PENDING).exists():
         raise serializers.ValidationError({"non_field_errors": ["A recheck of this mark is already waiting."]})
     from .models import ExaminationSettings
@@ -274,6 +294,8 @@ def decide_recheck(recheck, *, accept, revised_marks, comment, user_id):
         raise serializers.ValidationError({"non_field_errors": ["The recheck fee has not been collected yet."]})
     comment = (comment or "").strip()
     mark = _locked_mark(recheck.mark_id)
+    if accept and _scored_in_parts(mark):
+        raise serializers.ValidationError({"non_field_errors": [PARTS_RECHECK_MESSAGE]})
     if accept:
         if revised_marks is None:
             raise serializers.ValidationError({"revised_marks": ["Enter the marks after the recheck."]})
