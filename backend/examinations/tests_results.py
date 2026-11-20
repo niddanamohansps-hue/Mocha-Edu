@@ -1,4 +1,5 @@
 """Phase 1: one result engine, completeness before publishing, protected marks, Decimal rounding."""
+import datetime
 import threading
 from decimal import Decimal
 
@@ -12,6 +13,9 @@ from .models import (
     ExamComponentMark, ExamMark, ExamMarkChange, ExamResult, ExamSchedule, ExamScheduleComponent, Examination,
     RecheckRequest,
 )
+from profiles.models import Profile
+from students.models import Student, StudentLevel
+
 from .tests import ExamFixtureMixin
 
 D = Decimal
@@ -469,14 +473,178 @@ class AuditRollbackTests(ResultsFixture, TransactionTestCase):
         ok = client.post(url, {"incomplete_reason": "Script lost"}, format="json", HTTP_HOST=self.DOMAIN)
         self.assertEqual(ok.status_code, 200, ok.data)
 
-    def test_complete_publish_does_not_need_the_strict_audit(self):
-        from unittest import mock
+    def test_complete_publish_writes_exactly_one_required_publication_record(self):
+        """The normal results_published record is now required (inside the transaction), written once, and the
+        missing-marks exception record is not written for a complete examination."""
+        from core.models import AuditLog
 
         self._complete_marks()
-        with mock.patch("core.audit.log_action_required", side_effect=AssertionError("must not be called")):
-            resp = self._client_as(self.owner_user).post(
-                f"/api/examinations/examinations/{self.examination.id}/publish/", {}, format="json", HTTP_HOST=self.DOMAIN)
+        resp = self._client_as(self.owner_user).post(
+            f"/api/examinations/examinations/{self.examination.id}/publish/", {}, format="json", HTTP_HOST=self.DOMAIN)
         self.assertEqual(resp.status_code, 200, resp.data)
+        with tenant_context(self.school):
+            rows = AuditLog.objects.filter(action="results_published")
+            self.assertEqual(rows.count(), 1)
+            self.assertEqual(rows.get().changes["result_count"], 2)
+            self.assertEqual(rows.get().actor_id, self.owner_user.id)
+            self.assertFalse(AuditLog.objects.filter(action="results_published_with_missing_marks").exists())
+            self.assertEqual(Examination.objects.get(id=self.examination.id).published_by_user_id, self.owner_user.id)
+
+    def test_publication_record_failure_rolls_a_complete_publish_back(self):
+        from unittest import mock
+
+        from core.models import AuditLog
+        from notifications.models import EmailOutboxEvent
+
+        self._complete_marks()
+        client = self._client_as(self.owner_user)
+        url = f"/api/examinations/examinations/{self.examination.id}/publish/"
+        with mock.patch("core.audit.log_action_required", side_effect=RuntimeError("audit down: secret")):
+            resp = client.post(url, {}, format="json", HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("could not be published", str(resp.data))
+        self.assertNotIn("secret", str(resp.data))
+        with tenant_context(self.school):
+            exam = Examination.objects.get(id=self.examination.id)
+            self.assertFalse(exam.is_published)
+            self.assertIsNone(exam.published_at)
+            self.assertIsNone(exam.published_by_user_id)
+            self.assertFalse(ExamResult.objects.exists())
+            self.assertFalse(AuditLog.objects.filter(action__startswith="results_published").exists())
+            self.assertFalse(EmailOutboxEvent.objects.exists())
+        ok = client.post(url, {}, format="json", HTTP_HOST=self.DOMAIN)
+        self.assertEqual(ok.status_code, 200, ok.data)
+
+    def test_failure_of_only_the_publication_record_also_rolls_back_an_exception_publish(self):
+        """With a reason given, the exception record can succeed and the normal record fail: still nothing is kept."""
+        from unittest import mock
+
+        from core import audit
+        from core.models import AuditLog
+
+        self._mark(self.maths, self.student, marks_obtained=D("80"))
+        self._mark(self.science, self.student, marks_obtained=D("60"))
+        self._mark(self.maths, self.student2, marks_obtained=D("50"))
+        real = audit.log_action_required
+
+        def fail_normal_record(request, action, *args, **kwargs):
+            if action == "results_published":
+                raise RuntimeError("audit down")
+            return real(request, action, *args, **kwargs)
+
+        with mock.patch("core.audit.log_action_required", side_effect=fail_normal_record):
+            resp = self._client_as(self.owner_user).post(
+                f"/api/examinations/examinations/{self.examination.id}/publish/", {"incomplete_reason": "Script lost"},
+                format="json", HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 400)
+        with tenant_context(self.school):
+            self.assertFalse(Examination.objects.get(id=self.examination.id).is_published)
+            self.assertFalse(ExamResult.objects.exists())
+            self.assertFalse(AuditLog.objects.filter(action__startswith="results_published").exists())
+
+
+class CompletenessScopeTests(ResultsFixture, TransactionTestCase):
+    """GET marks-completeness follows the schedule-list rule: a teacher sees only their own (section, subject)
+    papers; the owner and non-teaching staff see every paper. The publish gate still checks every paper."""
+
+    URL = "/api/examinations/examinations/{}/marks-completeness/"
+
+    def setUp(self):
+        super().setUp()
+        # The instructor teaches Maths in section A only. Gaps: Maths A (theirs), Science A and Maths B (not theirs).
+        self.maths_b = self._create_schedule(subject=self.subject, section=self.section_b, date=datetime.date(2026, 6, 4))
+        self._mark(self.maths, self.student, marks_obtained=D("70"))
+        self._mark(self.science, self.student, marks_obtained=D("60"))
+        self._mark(self.science, self.student2, marks_obtained=D("55"))
+        # student2 has no Maths mark (Maths A gap); other_student has no Maths B mark (Maths B gap);
+        # then a Science A gap for a new section-A student.
+        with tenant_context(self.school):
+            profile = Profile.objects.create(first_name="Nia", last_name="New")
+            self.newcomer = Student.objects.create(profile=profile, enrollment_id="ENR-EX-NEW", status="active")
+            StudentLevel.objects.create(student=self.newcomer, level=self.level, section=self.section_a,
+                                        academic_year="2026", is_current=True)
+        self._mark(self.maths, self.newcomer, marks_obtained=D("40"))
+
+    def _report(self, user):
+        resp = self._client_as(user).get(self.URL.format(self.examination.id), HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 200, resp.data)
+        return resp.data
+
+    def test_owner_sees_every_paper(self):
+        data = self._report(self.owner_user)
+        papers = {(g["subject"], g["section"]) for g in data["gaps"]}
+        self.assertEqual(papers, {("Math", "A"), ("Science", "A"), ("Math", "B")})
+        self.assertEqual(data["missing"], 3)
+        self.assertNotIn("scope", data)
+
+    def test_teacher_sees_only_their_own_paper(self):
+        data = self._report(self.instructor_user)
+        self.assertEqual([(g["subject"], g["section"], g["student"]) for g in data["gaps"]],
+                         [("Math", "A", str(self.student2.id))])
+        self.assertEqual(data["missing"], 1)
+        self.assertFalse(data["complete"])
+        self.assertEqual(data["scope"], "assigned_papers")
+        names = {g["student_name"] for g in data["gaps"]}
+        self.assertNotIn("Otto Other", names)   # section B student
+        self.assertNotIn("Nia New", names)      # Science A gap is not this teacher's paper
+        # Status counts cover only the teacher's paper (Maths A: 2 entered + 1 missing), not other classes.
+        self.assertEqual(sum(data["statuses"].values()), 3)
+
+    def test_teacher_without_assignments_sees_nothing(self):
+        data = self._report(self.other_instructor_user)
+        self.assertEqual((data["gaps"], data["missing"], data["complete"]), ([], 0, True))
+
+    def test_non_teaching_staff_with_the_permission_see_every_paper(self):
+        staff = self._build_user("exam_controller", "staff")
+        self._give_role_only(staff, ["view_examinations"])
+        self.assertEqual(self._report(staff)["missing"], 3)
+
+    def test_without_view_permission_the_report_is_refused(self):
+        staff = self._build_user("exam_nobody", "staff")
+        self._give_role_only(staff, [])
+        resp = self._client_as(staff).get(self.URL.format(self.examination.id), HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 403)
+
+    def test_the_publish_gate_still_checks_every_paper(self):
+        # Fill the teacher's own gap: their view is complete, but the examination is not.
+        self._mark(self.maths, self.student2, marks_obtained=D("50"))
+        self.assertTrue(self._report(self.instructor_user)["complete"])
+        resp = self._client_as(self.owner_user).post(
+            f"/api/examinations/examinations/{self.examination.id}/publish/", {}, format="json", HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.data["code"], "incomplete_marks")
+        self.assertEqual(int(resp.data["missing"]), 2)
+
+    # --- a teacher who may also publish (e.g. a principal who teaches) ------------------------------------------
+
+    def _teaching_publisher(self):
+        # Still an instructor (the Instructor record and Maths-A assignment stay), now also allowed to publish.
+        self._give_role_only(self.instructor_user, ["view_examinations", "publish_results"])
+        return self.instructor_user
+
+    def test_instructor_with_publish_results_sees_every_paper(self):
+        data = self._report(self._teaching_publisher())
+        papers = {(g["subject"], g["section"]) for g in data["gaps"]}
+        self.assertEqual(papers, {("Math", "A"), ("Science", "A"), ("Math", "B")})
+        self.assertEqual(data["missing"], 3)
+        self.assertNotIn("scope", data)  # the full-report contract, same as the owner's
+
+    def test_instructor_without_publish_results_still_sees_only_their_papers(self):
+        self._give_role_only(self.instructor_user, ["view_examinations"])
+        data = self._report(self.instructor_user)
+        self.assertEqual([(g["subject"], g["section"]) for g in data["gaps"]], [("Math", "A")])
+        self.assertEqual((data["missing"], data["scope"]), (1, "assigned_papers"))
+
+    def test_a_teaching_publisher_is_still_held_to_every_paper(self):
+        publisher = self._teaching_publisher()
+        self._mark(self.maths, self.student2, marks_obtained=D("50"))  # their own paper is now complete
+        resp = self._client_as(publisher).post(
+            f"/api/examinations/examinations/{self.examination.id}/publish/", {}, format="json", HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.data["code"], "incomplete_marks")
+        self.assertEqual(int(resp.data["missing"]), 2)  # Science A and Maths B, which they do not teach
+        with tenant_context(self.school):
+            self.assertFalse(Examination.objects.get(id=self.examination.id).is_published)
 
 
 class IntegrityClassificationTests(ResultsFixture, TransactionTestCase):

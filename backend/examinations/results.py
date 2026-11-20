@@ -258,17 +258,23 @@ def required_student_ids(examination, schedule):
     return get_section_roster_student_ids(schedule.section_id)
 
 
-def completeness(examination):
+def completeness(examination, schedule_ids=None):
     """What is still missing before results can be published.
 
     Every required student needs, on every paper, marks (all parts, for a paper with parts) or an explicit
     status: absent, medical, malpractice or exempt. Zero is a mark, not a gap.
+
+    ``schedule_ids`` limits the report to those papers (a teacher's own); publishing never passes it, so the
+    publish gate always checks every paper.
     """
     from students.models import Student
 
     data = load(examination)
     gaps, counts = [], {}
+    wanted = None if schedule_ids is None else {str(s) for s in schedule_ids}
     for schedule in data.schedules:
+        if wanted is not None and str(schedule.id) not in wanted:
+            continue
         comps = data.components[schedule.id]
         required = required_student_ids(examination, schedule)
         with_rows = {str(sid) for sid, by_schedule in data.marks.items() if schedule.id in by_schedule}

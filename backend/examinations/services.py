@@ -341,7 +341,8 @@ class IncompleteMarks(serializers.ValidationError):
         })
 
 
-def publish_examination(examination, *, incomplete_reason="", on_incomplete=None):
+def publish_examination(examination, *, incomplete_reason="", on_incomplete=None, published_by_user_id=None,
+                        on_published=None):
     """
     Atomically snapshots every participating student's result into ExamResult, marks the examination published,
     and queues the result-published notifications, all in one transaction (see _queue_result_published_notifications).
@@ -354,6 +355,10 @@ def publish_examination(examination, *, incomplete_reason="", on_incomplete=None
     ``on_incomplete(examination, report, reason)`` is called inside the same transaction, after the results are
     written, whenever marks were missing and a reason allowed publishing. It must record the exception (and raise if
     it cannot): an exception that raises rolls the whole publish back, so results never go out without their record.
+
+    ``published_by_user_id`` is saved together with ``is_published``. ``on_published(examination, result_count)`` is
+    called inside the same transaction on every successful publish (after ``on_incomplete``); it records the normal
+    publication and, like ``on_incomplete``, rolls everything back if it raises.
 
     The examination row is locked for the whole publish, so two people publishing at once cannot both succeed:
     the second sees it already published.
@@ -410,9 +415,14 @@ def publish_examination(examination, *, incomplete_reason="", on_incomplete=None
 
             examination.is_published = True
             examination.published_at = timezone.now()
-            examination.save(update_fields=["is_published", "published_at", "updated_at"])
+            # Who published is saved with the flag itself, so it can never be missing from a published examination.
+            examination.published_by_user_id = published_by_user_id
+            examination.save(update_fields=["is_published", "published_at", "published_by_user_id", "updated_at"])
             if not report["complete"] and on_incomplete is not None:
                 on_incomplete(examination, report, reason)
+            if on_published is not None:
+                # The normal publication record, in the same transaction: if it cannot be written, nothing is published.
+                on_published(examination, len(results_to_create))
             # Only outbox rows are written here; the emails go out after commit (see queue_email).
             _queue_result_published_notifications(examination, published_student_ids)
     except IntegrityError:

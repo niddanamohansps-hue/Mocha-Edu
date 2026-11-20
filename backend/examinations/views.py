@@ -179,8 +179,20 @@ class ExaminationViewSet(viewsets.ModelViewSet):
                          "gaps": [{k: g[k] for k in ("schedule", "subject", "student", "reason")} for g in report["gaps"][:200]]},
             )
 
+        def record_publication(exam, result_count):
+            # Inside the publish transaction: the normal publication record is required, exactly once.
+            from core.audit import log_action_required
+
+            log_action_required(
+                request, action="results_published", model_name="Examination", object_id=exam.id,
+                changes={"name": exam.name, "result_count": result_count},
+            )
+
         try:
-            publish_examination(examination, incomplete_reason=incomplete_reason, on_incomplete=record_exception)
+            publish_examination(
+                examination, incomplete_reason=incomplete_reason, on_incomplete=record_exception,
+                published_by_user_id=request.user.id, on_published=record_publication,
+            )
         except Exception as exc:
             from rest_framework.exceptions import ValidationError
 
@@ -189,20 +201,51 @@ class ExaminationViewSet(viewsets.ModelViewSet):
             logger.exception("Publishing examination %s failed", examination.pk)
             raise ValidationError({"non_field_errors": ["The results could not be published. Nothing was changed; try again."]})
 
-        Examination.objects.filter(pk=examination.pk).update(published_by_user_id=request.user.id)
         examination.refresh_from_db()
-        log_action(
-            request, action="results_published", model_name="Examination", object_id=examination.id,
-            changes={"name": examination.name, "result_count": ExamResult.objects.filter(examination=examination).count()},
-        )
         return Response(ExaminationSerializer(examination).data)
 
     @action(detail=True, methods=["get"], url_path="marks-completeness")
     def marks_completeness(self, request, pk=None):
-        """Which required marks are still missing (read only). Publishing is refused while any are."""
+        """Which required marks are still missing (read only). Publishing is refused while any are.
+
+        Scoped like the schedule list: a teacher sees only the papers (section and subject) they teach, so no
+        names or gaps from other classes; the owner and non-teaching staff with this permission see every paper.
+        Anyone who may publish results (publish_results) sees every paper too, even if they also teach: they are
+        deciding about the whole examination. The publish gate itself always checks every paper.
+        """
         from .results import completeness
 
-        return Response(completeness(self.get_object()))
+        examination = self.get_object()
+        if HasPermission("publish_results").has_permission(request, self):
+            return Response(completeness(examination))
+        visible = schedules_visible_to(request, ExamSchedule.objects.filter(examination=examination))
+        if visible is None:
+            return Response(completeness(examination))
+        report = completeness(examination, schedule_ids={s for s in visible.values_list("id", flat=True)})
+        report["scope"] = "assigned_papers"
+        return Response(report)
+
+
+def schedules_visible_to(request, qs):
+    """The papers ``request.user`` may see: ``None`` means all of them (the owner, or staff who are not teachers);
+    otherwise ``qs`` narrowed to the exact (section, subject) pairs the teacher is assigned. Used by the schedule list
+    and by the marks-completeness report, so both follow one rule."""
+    if is_owner(request) or get_instructor_for_user(request.user) is None:
+        return None
+
+    instructor = get_instructor_for_user(request.user)
+    from academics.models import SubjectAssignment
+
+    pairs = set(SubjectAssignment.objects.filter(instructor=instructor).values_list("section_id", "subject_id"))
+    if not pairs:
+        return qs.none()
+    # Exact (section, subject) pairs: teaching Maths in A and Science in B must not show Science in A.
+    from django.db.models import Q
+
+    match = Q()
+    for section_id, subject_id in pairs:
+        match |= Q(section_id=section_id, subject_id=subject_id)
+    return qs.filter(match)
 
 
 def _delete_or_refuse(instance, what, as_response=False):
@@ -364,26 +407,8 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = ExamSchedule.objects.select_related("examination", "subject", "section", "room", "period")
-
-        if is_owner(self.request) or get_instructor_for_user(self.request.user) is None:
-            return qs
-
-        instructor = get_instructor_for_user(self.request.user)
-        from academics.models import SubjectAssignment
-
-        assignments = SubjectAssignment.objects.filter(instructor=instructor).values_list(
-            "section_id", "subject_id"
-        )
-        pairs = set(assignments)
-        if not pairs:
-            return qs.none()
-        # Exact (section, subject) pairs: teaching Maths in A and Science in B must not show Science in A.
-        from django.db.models import Q
-
-        match = Q()
-        for section_id, subject_id in pairs:
-            match |= Q(section_id=section_id, subject_id=subject_id)
-        return qs.filter(match)
+        scoped = schedules_visible_to(self.request, qs)
+        return qs if scoped is None else scoped
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
