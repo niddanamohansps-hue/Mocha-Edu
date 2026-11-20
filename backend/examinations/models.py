@@ -456,7 +456,11 @@ class ExaminationSettings(models.Model):
     """The school's examination rules: exactly one row per school. Reading never writes: with no row, ``load()``
     returns the defaults. Two-person publishing is off by default, so nothing changes until a school turns it on."""
 
-    EDITABLE_FIELDS = ("require_separate_publisher", "show_rank_to_families", "report_card_style", "recheck_fee")
+    EDITABLE_FIELDS = (
+        "require_separate_publisher", "show_rank_to_families", "report_card_style", "recheck_fee",
+        "require_marks_approval",
+    )
+    REAPPROVAL_POLICIES = (("controller", "Controller approves again"),)
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     singleton = models.BooleanField(default=True, unique=True, editable=False)
@@ -471,6 +475,11 @@ class ExaminationSettings(models.Model):
     report_card_style = models.CharField(max_length=10, choices=REPORT_CARD_STYLES, default="standard")
     # What a family pays to ask for a recheck of one mark. Zero means rechecks are free.
     recheck_fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    # When on, every paper's marks go teacher -> HOD -> examination controller before results can be published
+    # (examinations.approval). Off by default: existing schools keep today's behaviour until they turn it on.
+    require_marks_approval = models.BooleanField(default=False)
+    # What an authorized adjustment (grace, moderation, recheck) to an approved, unpublished paper requires.
+    reapproval_after_adjustment = models.CharField(max_length=12, choices=REAPPROVAL_POLICIES, default="controller")
     updated_by_user_id = models.UUIDField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -737,3 +746,160 @@ class ExamRoomReport(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["sitting", "room"], name="uniq_exam_room_report"),
         ]
+
+
+
+# --- Marks approval (teacher -> HOD -> examination controller) -----------------------------------------------
+# Used only when ExaminationSettings.require_marks_approval is on. The rules live in examinations.approval.
+
+
+class ExamResponsibility(models.Model):
+    """Who may review (HOD) or finally approve (controller) marks, and for what.
+
+    A HOD covers one subject, optionally only one class level; a controller covers the whole school or one class
+    level. Each assignment is for one academic year and a date range. Assignments are deactivated, never deleted,
+    so the record of who was responsible stays."""
+
+    class Kind(models.TextChoices):
+        HOD = "hod", "Head of department"
+        CONTROLLER = "controller", "Examination controller"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    staff_member = models.ForeignKey("staff.StaffMember", on_delete=models.PROTECT, related_name="exam_responsibilities")
+    subject = models.ForeignKey("academics.Subject", on_delete=models.PROTECT, null=True, blank=True,
+                                related_name="exam_responsibilities")
+    level = models.ForeignKey("academics.AcademicLevel", on_delete=models.PROTECT, null=True, blank=True,
+                              related_name="exam_responsibilities")
+    academic_year = models.ForeignKey("academics.AcademicYear", on_delete=models.PROTECT,
+                                      related_name="exam_responsibilities")
+    valid_from = models.DateField()
+    valid_to = models.DateField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_by_user_id = models.UUIDField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    deactivated_by_user_id = models.UUIDField(null=True, blank=True)
+    deactivated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["kind", "created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(kind="hod", subject__isnull=False) | models.Q(kind="controller", subject__isnull=True)),
+                name="exam_resp_subject_matches_kind",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(valid_to__isnull=True) | models.Q(valid_to__gte=models.F("valid_from")),
+                name="exam_resp_valid_dates",
+            ),
+            # One active assignment per person and scope. NULLs are distinct in a unique index, so scopes with
+            # no level get their own constraints below.
+            models.UniqueConstraint(
+                fields=["kind", "staff_member", "subject", "level", "academic_year"],
+                condition=models.Q(is_active=True), name="uniq_active_exam_resp",
+            ),
+            models.UniqueConstraint(
+                fields=["kind", "staff_member", "subject", "academic_year"],
+                condition=models.Q(is_active=True, level__isnull=True), name="uniq_active_exam_resp_all_levels",
+            ),
+            models.UniqueConstraint(
+                fields=["kind", "staff_member", "academic_year"],
+                condition=models.Q(is_active=True, subject__isnull=True, level__isnull=True),
+                name="uniq_active_exam_resp_schoolwide",
+            ),
+            # Level-restricted controllers (no subject): one active row per person, level and year.
+            models.UniqueConstraint(
+                fields=["kind", "staff_member", "level", "academic_year"],
+                condition=models.Q(is_active=True, subject__isnull=True), name="uniq_active_exam_resp_no_subject",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["kind", "academic_year", "is_active"], name="exam_resp_kind_year_idx"),
+            models.Index(fields=["subject", "level"], name="exam_resp_scope_idx"),
+        ]
+
+
+class MarksSubmission(models.Model):
+    """Where one paper's marks are in the approval workflow. One row per paper (ExamSchedule).
+
+    ``version`` counts the marks under review: it goes up when a returned paper is submitted again and when an
+    authorized adjustment changes approved marks. ``marks_digest`` is a SHA-256 of the paper's marks at the last
+    transition, recalculated on every action, so an approval can never refer to marks that changed since."""
+
+    class State(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        SUBMITTED = "submitted", "Submitted"
+        HOD_APPROVED = "hod_approved", "HOD approved"
+        CONTROLLER_APPROVED = "controller_approved", "Controller approved"
+        RETURNED = "returned", "Returned for correction"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    schedule = models.OneToOneField(ExamSchedule, on_delete=models.PROTECT, related_name="marks_submission")
+    state = models.CharField(max_length=20, choices=State.choices, default=State.DRAFT, db_index=True)
+    version = models.PositiveIntegerField(default=1)
+    marks_digest = models.CharField(max_length=64, blank=True)
+    # The version the HOD approved. The controller must be a different person from that HOD approver.
+    hod_approved_version = models.PositiveIntegerField(null=True, blank=True)
+    submitted_by_user_id = models.UUIDField(null=True, blank=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    hod_decided_by_user_id = models.UUIDField(null=True, blank=True)
+    hod_decided_at = models.DateTimeField(null=True, blank=True)
+    controller_decided_by_user_id = models.UUIDField(null=True, blank=True)
+    controller_decided_at = models.DateTimeField(null=True, blank=True)
+    # After publication an adjustment cannot hold back the refreshed result, which families already see. The
+    # controller's later note is an acknowledgment, kept apart from approval.
+    needs_acknowledgment = models.BooleanField(default=False)
+    acknowledged_by_user_id = models.UUIDField(null=True, blank=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class MarksSubmissionEvent(models.Model):
+    """Append-only history of a paper's approval workflow. Rows are never updated or deleted."""
+
+    class Action(models.TextChoices):
+        INITIALIZED = "initialized", "Approval started for existing marks"
+        SUBMIT = "submit", "Submitted"
+        HOD_APPROVE = "hod_approve", "Approved by HOD"
+        HOD_RETURN = "hod_return", "Returned by HOD"
+        CONTROLLER_APPROVE = "controller_approve", "Approved by controller"
+        CONTROLLER_RETURN = "controller_return", "Returned by controller"
+        REOPEN = "reopen", "Reopened by controller"
+        ADJUSTED = "adjusted", "Adjusted after approval"
+        ACKNOWLEDGE = "acknowledge", "Post-publication adjustment acknowledged"
+
+    class Capacity(models.TextChoices):
+        TEACHER = "teacher", "Teacher"
+        HOD = "hod", "HOD"
+        CONTROLLER = "controller", "Controller"
+        OWNER = "owner", "Owner"
+        SYSTEM = "system", "System"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    submission = models.ForeignKey(MarksSubmission, on_delete=models.PROTECT, related_name="events")
+    version = models.PositiveIntegerField()
+    action = models.CharField(max_length=20, choices=Action.choices)
+    from_state = models.CharField(max_length=20, blank=True)
+    to_state = models.CharField(max_length=20)
+    actor_user_id = models.UUIDField(null=True, blank=True)
+    actor_capacity = models.CharField(max_length=12, choices=Capacity.choices)
+    comment = models.CharField(max_length=500, blank=True)
+    marks_digest = models.CharField(max_length=64, blank=True)
+    mark_count = models.PositiveIntegerField(default=0)
+    gaps = models.JSONField(default=list, blank=True)
+    gap_reason = models.CharField(max_length=500, blank=True)
+    snapshot = models.JSONField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["submission", "created_at"], name="marks_sub_event_idx")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Approval history is append-only.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Approval history is append-only.")

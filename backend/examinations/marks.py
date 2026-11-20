@@ -55,6 +55,9 @@ def normalise_record(record):
 def record_marks(schedule, records, *, entered_by, user_id, kind=ExamMarkChange.Kind.ENTRY, reason="", require_reason=False):
     """Creates or updates one schedule's marks and writes a history row for each mark that is new or changed.
     Unchanged resubmissions write nothing. Returns a summary of what happened."""
+    from .approval import assert_marks_editable
+
+    assert_marks_editable(schedule)  # with marks approval on: no direct edits while the paper is under review
     existing = {str(m.student_id): m for m in ExamMark.objects.select_for_update().filter(exam_schedule=schedule)}
     reason = (reason or "").strip()
 
@@ -160,9 +163,11 @@ def record_marks(schedule, records, *, entered_by, user_id, kind=ExamMarkChange.
     }
 
 
-def refresh_published_result(examination, student):
-    """Recalculates one student's published result after a recheck or grace marks. The old snapshot is replaced
-    deliberately and the change is on record in the mark's history; nothing else in the result is touched."""
+def refresh_published_result(examination, student, *, request=None, user_id=None, kind="", ref_id="", reason=""):
+    """Recalculates one student's published result after a recheck or grace marks. The previous result is first
+    written to a required audit record (same transaction: if that fails, nothing changes), then replaced; the mark's
+    own history records the change itself. Result versioning is a later phase."""
+    from .approval import audit_published_result_refresh
     from .services import calculate_student_examination_result
 
     if not examination.is_published:
@@ -170,8 +175,11 @@ def refresh_published_result(examination, student):
     result = calculate_student_examination_result(examination, student)
     if result is None:
         return None
-    ExamResult.objects.select_for_update().filter(examination=examination, student=student).exists()
-    ExamResult.objects.filter(examination=examination, student=student).update(
+    previous = ExamResult.objects.select_for_update().filter(examination=examination, student=student).first()
+    if previous is None:
+        return None
+    audit_published_result_refresh(previous, request=request, user_id=user_id, kind=kind, ref_id=ref_id, reason=reason)
+    ExamResult.objects.filter(pk=previous.pk).update(
         total_marks_obtained=result["total_marks_obtained"],
         total_max_marks=result["total_max_marks"],
         percentage=result["percentage"],
@@ -201,8 +209,11 @@ def _locked_mark(mark_id):
 
 
 @transaction.atomic
-def apply_grace(mark, grace, reason, user_id):
+def apply_grace(mark, grace, reason, user_id, request=None):
     """Sets a mark's grace marks (replacing any earlier grace). Needs a reason; never above the maximum."""
+    from .approval import lock_for_adjustment, record_adjustment
+
+    lock_for_adjustment(mark.exam_schedule)  # examination and approval locks first, in the standard order
     mark = _locked_mark(mark.pk)
     reason = (reason or "").strip()
     if not reason:
@@ -228,7 +239,9 @@ def apply_grace(mark, grace, reason, user_id):
     )
     mark.grace_marks = grace
     mark.save(update_fields=["grace_marks", "updated_at"])
-    refresh_published_result(mark.exam_schedule.examination, mark.student)
+    record_adjustment(mark.exam_schedule, request=request, user_id=user_id, kind="grace", ref_id=mark.pk, reason=reason)
+    refresh_published_result(mark.exam_schedule.examination, mark.student, request=request, user_id=user_id,
+                             kind="grace", ref_id=mark.pk, reason=reason)
     return mark
 
 
@@ -286,13 +299,16 @@ def refund_recheck_fee(recheck, *, reference=""):
 
 
 @transaction.atomic
-def decide_recheck(recheck, *, accept, revised_marks, comment, user_id):
+def decide_recheck(recheck, *, accept, revised_marks, comment, user_id, request=None):
+    from .approval import lock_for_adjustment, record_adjustment
+
     recheck = RecheckRequest.objects.select_for_update().get(pk=recheck.pk)
     if recheck.status != RecheckRequest.Status.PENDING:
         raise serializers.ValidationError({"non_field_errors": ["This recheck has already been decided."]})
     if recheck.fee_amount > 0 and not recheck.fee_paid_at:
         raise serializers.ValidationError({"non_field_errors": ["The recheck fee has not been collected yet."]})
     comment = (comment or "").strip()
+    lock_for_adjustment(ExamMark.objects.select_related("exam_schedule").get(pk=recheck.mark_id).exam_schedule)
     mark = _locked_mark(recheck.mark_id)
     if accept and _scored_in_parts(mark):
         raise serializers.ValidationError({"non_field_errors": [PARTS_RECHECK_MESSAGE]})
@@ -311,7 +327,11 @@ def decide_recheck(recheck, *, accept, revised_marks, comment, user_id):
             )
             mark.marks_obtained = revised_marks
             mark.save(update_fields=["marks_obtained", "updated_at"])
-            refresh_published_result(mark.exam_schedule.examination, mark.student)
+            why = (comment or recheck.reason)[:500]
+            record_adjustment(mark.exam_schedule, request=request, user_id=user_id, kind="recheck", ref_id=recheck.pk,
+                              reason=why)
+            refresh_published_result(mark.exam_schedule.examination, mark.student, request=request, user_id=user_id,
+                                     kind="recheck", ref_id=recheck.pk, reason=why)
         recheck.status = RecheckRequest.Status.ACCEPTED
         recheck.revised_marks = revised_marks
     else:

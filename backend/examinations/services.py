@@ -341,6 +341,23 @@ class IncompleteMarks(serializers.ValidationError):
         })
 
 
+class ApprovalIncomplete(serializers.ValidationError):
+    """Publishing was refused because marks approval is on and some papers are not controller-approved for their
+    current marks. ``papers`` says which."""
+
+    def __init__(self, papers):
+        self.papers = papers
+        super().__init__({
+            "non_field_errors": [
+                f"{len(papers)} paper(s) are not approved by the examination controller yet. "
+                "Every paper needs final approval before results can be published."
+            ],
+            "code": "approval_incomplete",
+            "pending": len(papers),
+            "papers": papers[:100],
+        })
+
+
 def publish_examination(examination, *, incomplete_reason="", on_incomplete=None, published_by_user_id=None,
                         on_published=None):
     """
@@ -393,6 +410,15 @@ def publish_examination(examination, *, incomplete_reason="", on_incomplete=None
             reason = (incomplete_reason or "").strip()
             if not report["complete"] and not reason:
                 raise IncompleteMarks(report)
+
+            # Marks approval: every paper must be controller-approved for its current marks. A reason for
+            # publishing with missing marks never stands in for approval.
+            from .approval import enabled as approval_enabled, unapproved_papers
+
+            if approval_enabled():
+                pending = unapproved_papers(examination)
+                if pending:
+                    raise ApprovalIncomplete(pending)
 
             from students.models import Student
 

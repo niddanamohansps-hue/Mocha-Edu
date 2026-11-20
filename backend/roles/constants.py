@@ -440,6 +440,18 @@ SYSTEM_PERMISSIONS = [
         "description": "Publish an examination's results",
     },
     {
+        "codename": "review_marks",
+        "name": "Review Marks (HOD)",
+        "module": "Examinations",
+        "description": "Approve or return submitted marks for the subjects one is assigned as HOD",
+    },
+    {
+        "codename": "approve_marks",
+        "name": "Approve Marks (Controller)",
+        "module": "Examinations",
+        "description": "Give final approval to, return or reopen HOD-approved marks as examination controller",
+    },
+    {
         "codename": "view_results",
         "name": "View Results",
         "module": "Examinations",

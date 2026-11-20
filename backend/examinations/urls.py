@@ -1,6 +1,10 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from .approval_views import (
+    ApprovalProgressView, ExamResponsibilityViewSet, SubmissionActionView, SubmissionQueueView, SubmissionView,
+)
+
 from .allocation_views import (
     AdmitCardsView,
     AnalyticsCompareView,
@@ -54,8 +58,14 @@ router.register(r"rechecks", RecheckViewSet, basename="exam-recheck")
 router.register(r"exam-sittings", ExamSittingViewSet, basename="exam-sitting")
 router.register(r"exam-invigilations", ExamInvigilationViewSet, basename="exam-invigilation")
 router.register(r"malpractice", MalpracticeViewSet, basename="exam-malpractice")
+router.register(r"responsibilities", ExamResponsibilityViewSet, basename="exam-responsibility")
 
 urlpatterns = [
+    # Marks approval (examinations.approval). Listed before the router so these paths win.
+    path("schedules/<uuid:pk>/submission/", SubmissionView.as_view(), name="exam-marks-submission"),
+    path("schedules/<uuid:pk>/submission/<slug:action>/", SubmissionActionView.as_view(), name="exam-marks-submission-action"),
+    path("submissions/", SubmissionQueueView.as_view(), name="exam-marks-submissions"),
+    path("examinations/<uuid:pk>/approval-progress/", ApprovalProgressView.as_view(), name="exam-approval-progress"),
     path(
         "students/<uuid:student_id>/results/", StudentResultsView.as_view(), name="student-exam-results"
     ),

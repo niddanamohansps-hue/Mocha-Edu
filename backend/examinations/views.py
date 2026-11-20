@@ -106,7 +106,12 @@ class ExaminationViewSet(viewsets.ModelViewSet):
 
             raise ValidationError({"non_field_errors": ["A published examination cannot be deleted."]})
         exam_id, name = instance.id, instance.name
-        _delete_or_refuse(instance, "examination")
+        from .approval import release_empty_drafts
+
+        with transaction.atomic():
+            # Empty papers' untouched approval drafts must not block deleting a draft examination.
+            release_empty_drafts(list(instance.schedules.select_for_update()), request=self.request)
+            _delete_or_refuse(instance, "examination")
         log_action(self.request, action="examination_deleted", model_name="Examination", object_id=exam_id, changes={"name": name})
 
     @action(detail=True, methods=["post"], url_path="request-publication")
@@ -270,6 +275,9 @@ def _marks_blocked(request, schedule):
     if schedule.examination.is_published:
         return Response({"error": "Results of this examination are published. Change a mark through a recheck or grace marks."},
                         status=status.HTTP_423_LOCKED)
+    from .approval import refuse_if_under_review
+
+    refuse_if_under_review(schedule)  # marks approval: no direct edits under review, not even with manage_marks
     if schedule.is_locked and not HasPermission("manage_marks").has_permission(request, None):
         return Response({"error": "This exam schedule is locked."}, status=status.HTTP_423_LOCKED)
     return None
@@ -326,6 +334,8 @@ class ExaminationSettingsView(APIView):
             "show_rank_to_families": row.show_rank_to_families,
             "report_card_style": row.report_card_style,
             "recheck_fee": str(row.recheck_fee),
+            "require_marks_approval": row.require_marks_approval,
+            "reapproval_after_adjustment": row.reapproval_after_adjustment,
             "is_default": row._state.adding,
         }
 
@@ -339,10 +349,11 @@ class ExaminationSettingsView(APIView):
 
         from .models import ExaminationSettings
 
-        data = request.data
+        data = dict(request.data)
+        # Why marks approval is being switched (required to switch it off); not a setting itself.
+        reason = str(data.pop("reason", "") or "").strip()[:500]
         unknown = set(data) - set(ExaminationSettings.EDITABLE_FIELDS)
         styles = {key for key, _ in ExaminationSettings.REPORT_CARD_STYLES}
-        data = dict(data)
         if "recheck_fee" in data:
             from decimal import Decimal, InvalidOperation
 
@@ -363,13 +374,38 @@ class ExaminationSettingsView(APIView):
 
         if not data or unknown or not all(valid(k, v) for k, v in data.items()):
             raise ValidationError({"non_field_errors": ["Send true or false for the settings you change, and a known report card style."]})
-        row, _ = ExaminationSettings.objects.get_or_create(singleton=True)
-        changes = {}
-        for field, value in data.items():
-            changes[field] = [str(getattr(row, field)), str(value)]
-            setattr(row, field, value)
-        row.updated_by_user_id = request.user.id
-        row.save()
+        with transaction.atomic():
+            row, _ = ExaminationSettings.objects.select_for_update().get_or_create(singleton=True)
+            approval_from = row.require_marks_approval
+            approval_to = data.get("require_marks_approval", approval_from)
+            turning_on = approval_to is True and not approval_from
+            turning_off = approval_to is False and approval_from
+            if turning_off:
+                # Switching approval off lets results be published without it: the owner only, with a stated reason.
+                if not is_owner(request):
+                    return Response({"error": "Only the school owner can turn off marks approval.", "code": "owner_required"},
+                                    status=status.HTTP_403_FORBIDDEN)
+                if not reason:
+                    return Response({"error": "Say why marks approval is being turned off.", "code": "reason_required"},
+                                    status=status.HTTP_400_BAD_REQUEST)
+            changes = {}
+            for field, value in data.items():
+                changes[field] = [str(getattr(row, field)), str(value)]
+                setattr(row, field, value)
+            row.updated_by_user_id = request.user.id
+            row.save()
+            if turning_on:
+                # Existing papers start as drafts built from their current marks; nothing is submitted for anyone.
+                from .approval import initialize_examinations
+
+                changes["papers_initialized"] = initialize_examinations(request)
+            if turning_on or turning_off:
+                # Required record, same transaction: if it cannot be written, the setting does not change.
+                from core.audit import log_action_required
+
+                log_action_required(request, "marks_approval_setting_changed", "ExaminationSettings", row.id, {
+                    "from": approval_from, "to": approval_to, "reason": reason,
+                })
         log_action(request, action="examination_settings_changed", model_name="ExaminationSettings", object_id=row.id,
                    changes=changes)
         return Response(self._payload(row))
@@ -438,6 +474,9 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
         if not user_can_access_schedule(request, instance):
             return Response({"error": "You are not authorized to modify this schedule."}, status=status.HTTP_403_FORBIDDEN)
+        from .approval import refuse_if_under_review
+
+        refuse_if_under_review(instance)
 
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
@@ -469,7 +508,13 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
             )
 
         schedule_id, examination_id = instance.id, instance.examination_id
-        refused = _delete_or_refuse(instance, "paper", as_response=True)
+        from .approval import release_empty_drafts
+
+        with transaction.atomic():
+            release_empty_drafts([instance], request=request)
+            refused = _delete_or_refuse(instance, "paper", as_response=True)
+            if refused:
+                transaction.set_rollback(True)  # keep the draft if the paper itself stays
         if refused:
             return refused
         log_action(
@@ -570,6 +615,15 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
         from django.utils import timezone
 
         lock_value = request.data.get("is_locked", True)
+        if not bool(lock_value):
+            from .approval import enabled
+            from .models import MarksSubmission
+
+            if enabled() and MarksSubmission.objects.filter(
+                schedule=schedule, state=MarksSubmission.State.CONTROLLER_APPROVED
+            ).exists():
+                return Response({"error": "These marks are approved. The controller reopens them to allow changes.",
+                                 "code": "invalid_transition"}, status=status.HTTP_409_CONFLICT)
         schedule.is_locked = bool(lock_value)
         schedule.locked_at = timezone.now() if schedule.is_locked else None
         schedule.save(update_fields=["is_locked", "locked_at", "updated_at"])
@@ -588,6 +642,9 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
 
         if schedule.examination.is_published:
             return Response({"error": "Cannot modify components of a published examination."}, status=status.HTTP_400_BAD_REQUEST)
+        from .approval import refuse_if_under_review
+
+        refuse_if_under_review(schedule)
 
         serializer = ExamScheduleComponentSerializer(data={**request.data, "exam_schedule": str(schedule.id)})
         serializer.is_valid(raise_exception=True)
@@ -685,6 +742,9 @@ class ExamScheduleComponentViewSet(viewsets.ModelViewSet):
         if schedule.examination.is_published:
             from rest_framework.exceptions import ValidationError
             raise ValidationError({"non_field_errors": ["Cannot add components to a published examination."]})
+        from .approval import refuse_if_under_review
+
+        refuse_if_under_review(schedule)
         comp = serializer.save()
         log_action(
             self.request, action="exam_component_created", model_name="ExamScheduleComponent",
@@ -696,6 +756,9 @@ class ExamScheduleComponentViewSet(viewsets.ModelViewSet):
         if instance.exam_schedule.examination.is_published:
             from rest_framework.exceptions import ValidationError
             raise ValidationError({"non_field_errors": ["Cannot modify components of a published examination."]})
+        from .approval import refuse_if_under_review
+
+        refuse_if_under_review(instance.exam_schedule)
         comp = serializer.save()
         log_action(
             self.request, action="exam_component_updated", model_name="ExamScheduleComponent",
@@ -706,6 +769,9 @@ class ExamScheduleComponentViewSet(viewsets.ModelViewSet):
         if instance.exam_schedule.examination.is_published:
             from rest_framework.exceptions import ValidationError
             raise ValidationError({"non_field_errors": ["Cannot delete components of a published examination."]})
+        from .approval import refuse_if_under_review
+
+        refuse_if_under_review(instance.exam_schedule)
         comp_id, name = instance.id, instance.name
         _delete_or_refuse(instance, "part of the paper")
         log_action(
@@ -982,7 +1048,7 @@ class ExamMarkGraceView(APIView):
         except (InvalidOperation, ValueError):
             return Response({"grace_marks": ["Enter grace marks as a number."]}, status=status.HTTP_400_BAD_REQUEST)
         before = mark.grace_marks
-        mark = apply_grace(mark, grace, request.data.get("reason", ""), request.user.id)
+        mark = apply_grace(mark, grace, request.data.get("reason", ""), request.user.id, request=request)
         log_action(
             request, action="grace_marks_set", model_name="ExamMark", object_id=mark.id,
             changes={"from": str(before), "to": str(mark.grace_marks)},
@@ -1106,7 +1172,8 @@ class RecheckViewSet(viewsets.GenericViewSet):
         else:
             revised = None
         recheck = decide_recheck(recheck, accept=decision == "accept", revised_marks=revised,
-                                 comment=request.data.get("decision_comment", ""), user_id=request.user.id)
+                                 comment=request.data.get("decision_comment", ""), user_id=request.user.id,
+                                 request=request)
         log_action(request, action=f"recheck_{recheck.status}", model_name="RecheckRequest", object_id=recheck.id,
                    changes={"original": str(recheck.original_marks), "revised": str(recheck.revised_marks)})
         _tell_requester(recheck)

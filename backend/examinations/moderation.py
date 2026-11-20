@@ -116,6 +116,9 @@ def apply_moderation(schedule, *, method, value, reason, user_id, request=None, 
     reason = (reason or "").strip()
     if len(reason) < MIN_REASON:
         raise ModerationError("Give a reason for the moderation.")
+    from .approval import lock_for_adjustment, record_adjustment
+
+    lock_for_adjustment(schedule)  # examination and approval locks first, in the standard order
     # Lock the marks so nobody edits them between working out the change and writing it.
     list(ExamMark.objects.select_for_update().filter(exam_schedule=schedule))
     rows, summary = _plan(schedule, method=method, value=value, step=step, below=below)
@@ -138,6 +141,7 @@ def apply_moderation(schedule, *, method, value, reason, user_id, request=None, 
         )
     ExamMark.objects.bulk_update(list(by_id.values()), ["marks_obtained", "updated_at"])
     ExamMarkChange.objects.bulk_create(history)
+    record_adjustment(schedule, request=request, user_id=user_id, kind="moderation", ref_id=schedule.id, reason=reason)
     log_action(
         request, "marks_moderated", "ExamSchedule", str(schedule.id),
         {"method": method, "value": str(value), "changed": len(rows), "reason": reason[:200]},
