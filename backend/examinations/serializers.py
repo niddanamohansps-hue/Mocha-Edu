@@ -84,6 +84,7 @@ class ExamScheduleSerializer(serializers.ModelSerializer):
 
     subject_name = serializers.CharField(source="subject.name", read_only=True)
     section_name = serializers.CharField(source="section.name", read_only=True)
+    level_name = serializers.CharField(source="section.level.name", read_only=True)
     room_name = serializers.CharField(source="room.name", read_only=True)
     period_name = serializers.CharField(source="period.name", read_only=True)
     examination_name = serializers.CharField(source="examination.name", read_only=True)
@@ -93,7 +94,7 @@ class ExamScheduleSerializer(serializers.ModelSerializer):
         model = ExamSchedule
         fields = [
             "id", "examination", "examination_name", "academic_year", "subject", "subject_name",
-            "section", "section_name", "date", "start_time", "end_time", "period", "period_name",
+            "section", "section_name", "level_name", "date", "start_time", "end_time", "period", "period_name",
             "room", "room_name", "max_marks", "pass_marks", "is_locked", "locked_at",
             "components", "created_at", "updated_at",
         ]

@@ -42,6 +42,7 @@ export interface ExamSchedule {
     subject_name: string;
     section: string;
     section_name: string;
+    level_name?: string | null;
     date: string;
     start_time: string;
     end_time: string;

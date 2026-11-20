@@ -2,37 +2,61 @@ import { FormEvent, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * The top of a page: what it is, a one-line "what is this for", and the main buttons.
- * On a phone the buttons go under the title and fill the width so they are easy to tap.
+ * Standard enterprise Page Header:
+ * - Module title & icon
+ * - Subtitle / contextual description
+ * - Badges & tags
+ * - Responsive action buttons (stacks cleanly on mobile)
  */
 export function PageHeader({
     title,
     description,
+    subtitle,
     badge,
+    icon,
     actions,
+    action,
+    className,
 }: {
-    title: string;
-    description?: string;
+    title: ReactNode;
+    description?: ReactNode;
+    subtitle?: ReactNode;
     badge?: ReactNode;
+    icon?: ReactNode;
     actions?: ReactNode;
+    action?: ReactNode;
+    className?: string;
 }) {
+    const finalDescription = description ?? subtitle;
+    const finalActions = actions ?? action;
+
     return (
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 pb-2 border-b border-slate-200/60 dark:border-slate-800/60">
+        <div
+            className={cn(
+                "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 pb-3 mb-6 border-b border-slate-200/80 dark:border-slate-800",
+                className
+            )}
+        >
             <div className="min-w-0">
                 <div className="flex items-center gap-2.5 flex-wrap">
+                    {icon && (
+                        <div className="p-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 shrink-0">
+                            {icon}
+                        </div>
+                    )}
                     <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                         {title}
                     </h1>
                     {badge}
                 </div>
-                {description && (
+                {finalDescription && (
                     <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-2xl leading-relaxed">
-                        {description}
+                        {finalDescription}
                     </p>
                 )}
             </div>
-            {actions && (
-                <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>
+            {finalActions && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">{finalActions}</div>
             )}
         </div>
     );

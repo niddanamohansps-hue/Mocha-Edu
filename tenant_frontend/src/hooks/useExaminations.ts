@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import axiosInstance from "@/lib/axios";
 import { toast } from "sonner";
 import type { PaginatedResponse } from "@/types/Pagination";
+import { publishBody, readPublishError, type CompletenessReport } from "@/lib/publishResults";
 import {
     BelowPassingReport,
     CoScholasticActivity,
@@ -129,20 +130,37 @@ export const useRequestPublication = () => {
     });
 };
 
+/** Publishes results. Pass ``incompleteReason`` only after the user typed one for the missing-marks exception.
+ * Missing marks are not toasted: the caller shows them in a dialog (see lib/publishResults). */
 export const usePublishExamination = () => {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async (id: string) => {
-            const response = await axiosInstance.post(`/examinations/examinations/${id}/publish/`);
+        mutationFn: async (input: string | { id: string; incompleteReason?: string }) => {
+            const { id, incompleteReason } = typeof input === "string" ? { id: input, incompleteReason: undefined } : input;
+            const response = await axiosInstance.post(`/examinations/examinations/${id}/publish/`, publishBody(incompleteReason));
             return response.data as Examination;
         },
-        onSuccess: () => {
+        onSuccess: (_data, input) => {
             queryClient.invalidateQueries({ queryKey: ["examinations"] });
-            toast.success("Examination published");
+            const withReason = typeof input !== "string" && !!input.incompleteReason;
+            toast.success(withReason ? "Results published. The missing marks and your reason are in the audit log." : "Examination published");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to publish examination")),
+        onError: (error: unknown) => {
+            const failure = readPublishError(error);
+            if (failure.kind !== "incomplete") toast.error(failure.message);
+        },
     });
 };
+
+/** The full list of marks still missing (read only). Used to show every gap, not just the first 50 in an error. */
+export const useMarksCompleteness = (examinationId: string | undefined, enabled: boolean) =>
+    useQuery({
+        queryKey: ["examinations", "completeness", examinationId],
+        enabled: !!examinationId && enabled,
+        retry: false,
+        queryFn: async () =>
+            (await axiosInstance.get(`/examinations/examinations/${examinationId}/marks-completeness/`)).data as CompletenessReport,
+    });
 
 export const usePublishDateSheet = () => {
     const queryClient = useQueryClient();
