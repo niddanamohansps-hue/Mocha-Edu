@@ -30,6 +30,9 @@ export interface ExaminationSettings {
     report_card_style: "standard" | "cbse" | "state";
     /** What a family pays to ask for a recheck, as a decimal string. "0.00" means free. */
     recheck_fee: string;
+    /** Marks go teacher -> HOD -> examination controller before publication. Off by default. */
+    require_marks_approval: boolean;
+    reapproval_after_adjustment: "controller";
     is_default: boolean;
 }
 

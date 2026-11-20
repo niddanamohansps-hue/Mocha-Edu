@@ -51,6 +51,7 @@ import {
 import Unauthorized from "@/components/Unauthorized";
 import { ScheduleComponentsDialog } from "@/components/dashboard/examinations/ScheduleComponentsDialog";
 import { ConfirmationDialog } from "@/components/feedback/ConfirmationDialog";
+import { ResponsibilitiesManager } from "@/components/dashboard/examinations/ResponsibilitiesManager";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -76,6 +77,8 @@ export default function ExaminationsPage() {
     const canPublish = isOwner || can("publish_results");
 
     const [activeTab, setActiveTab] = useState<"schedules" | "settings">("schedules");
+    // Set while the owner is writing the reason for turning marks approval off (null = not turning it off).
+    const [disableReason, setDisableReason] = useState<string | null>(null);
 
     const { data: examTypes } = useExamTypes();
     const {
@@ -685,6 +688,76 @@ export default function ExaminationsPage() {
                                             </p>
                                         </div>
                                     </label>
+                                </div>
+
+                                {/* Rule 1b: Marks approval (teacher -> HOD -> controller) */}
+                                <div className="pt-4 space-y-4">
+                                    <label className="flex items-start gap-3 cursor-pointer select-none">
+                                        <input
+                                            type="checkbox"
+                                            className="mt-1 rounded border-slate-300 text-sky-600 focus:ring-sky-500 h-4 w-4"
+                                            checked={!!examSettings.data.require_marks_approval}
+                                            // Only the owner may switch it off, with a reason (the server enforces both).
+                                            disabled={updateSettings.isPending || (!!examSettings.data.require_marks_approval && !isOwner)}
+                                            onChange={(e) =>
+                                                e.target.checked
+                                                    ? updateSettings.mutate({ require_marks_approval: true })
+                                                    : setDisableReason("")
+                                            }
+                                        />
+                                        <div className="space-y-0.5">
+                                            <span className="font-semibold text-slate-900 dark:text-white text-sm">
+                                                Require Marks Approval Before Publishing
+                                            </span>
+                                            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                                Teachers submit each paper&apos;s marks, a HOD reviews them, and an examination controller gives final
+                                                approval. Results can be published only when every paper has final approval. Needs two different
+                                                approvers: schools that cannot provide them should leave this off. Turning it on keeps every
+                                                existing mark as it is; papers start as drafts.
+                                            </p>
+                                        </div>
+                                    </label>
+                                    {examSettings.data.require_marks_approval && !isOwner && (
+                                        <p className="text-xs text-slate-500">Only the school owner can turn marks approval off.</p>
+                                    )}
+                                    {disableReason !== null && (
+                                        <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/40">
+                                            <label htmlFor="disable-approval-reason" className="text-xs font-semibold text-amber-900 dark:text-amber-200 block">
+                                                Why is marks approval being turned off? <span className="text-rose-600">*</span>
+                                            </label>
+                                            <textarea
+                                                id="disable-approval-reason"
+                                                rows={2}
+                                                maxLength={500}
+                                                aria-required="true"
+                                                value={disableReason}
+                                                onChange={(e) => setDisableReason(e.target.value)}
+                                                className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-950"
+                                            />
+                                            <p className="text-xs text-amber-900/80 dark:text-amber-200/80">
+                                                Results can then be published without approval. Your reason is recorded in the audit log.
+                                            </p>
+                                            <div className="flex gap-2">
+                                                <Button
+                                                    size="sm"
+                                                    variant="destructive"
+                                                    disabled={!disableReason.trim() || updateSettings.isPending}
+                                                    onClick={() =>
+                                                        updateSettings.mutate(
+                                                            { require_marks_approval: false, reason: disableReason.trim() },
+                                                            { onSuccess: () => setDisableReason(null) },
+                                                        )
+                                                    }
+                                                >
+                                                    Turn off approval
+                                                </Button>
+                                                <Button size="sm" variant="outline" onClick={() => setDisableReason(null)}>
+                                                    Cancel
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    )}
+                                    {examSettings.data.require_marks_approval && <ResponsibilitiesManager />}
                                 </div>
 
                                 {/* Rule 2: Section Rank Visibility */}

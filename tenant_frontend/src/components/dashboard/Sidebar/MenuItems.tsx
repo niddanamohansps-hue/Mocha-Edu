@@ -242,6 +242,7 @@ export const getMenuItems = (
     }
     if (can("manage_examinations") || can("view_examinations")) {
         resultsChildren.push({ label: "Marks Progress", href: "/dashboard/examinations/marks-progress" });
+        resultsChildren.push({ label: "Marks Approval", href: "/dashboard/examinations/approvals" });
         resultsChildren.push({ label: "Mark Sheets", href: "/dashboard/examinations/mark-sheets" });
     }
     if (can("moderate_exam_marks")) {
@@ -583,7 +584,7 @@ const CHILD_ORDER: Record<string, string[]> = {
     "Question Papers": ["Question Bank", "Questions to Review", "Paper Builder"],
     "Exam Day Logistics": ["Rooms & Invigilators", "Admit Cards", "Exam Duties", "Room Reports", "Malpractice"],
     "Marks & Results": [
-        "Marks Entry", "Marks Progress", "Mark Sheets", "Moderation",
+        "Marks Entry", "Marks Progress", "Marks Approval", "Mark Sheets", "Moderation",
         "My Exams", "Results", "Rank List", "Analytics", "Supplementary", "Rechecks",
     ],
     Fees: ["Student Fees / Collect Payment", "Fee Collection", "Fee Follow-ups", "Fee Dues", "Outstanding Report", "My Fees", "Fee Structures", "Concessions & Scholarships", "Payment Gateways"],
