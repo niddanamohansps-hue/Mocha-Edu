@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.audit import log_action_required
+from core.query_params import uuid_param
 from roles.permissions import HasPermission
 
 from . import approval
@@ -159,7 +160,7 @@ class SubmissionQueueView(APIView):
 
     def get(self, request):
         role = request.query_params.get("as", "teacher")
-        exam_id = request.query_params.get("examination")
+        exam_id = uuid_param(request, "examination")
         schedules = ExamSchedule.objects.select_related("examination", "subject", "section__level")
         if exam_id:
             schedules = schedules.filter(examination_id=exam_id)

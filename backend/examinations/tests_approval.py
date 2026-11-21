@@ -500,6 +500,21 @@ class InitializationAndApiTests(ApprovalFixture, TransactionTestCase):
             self.assertFalse(Examination.objects.filter(pk=other_exam.pk).exists())
             self.assertEqual(MarksSubmission.objects.count(), 1)
 
+    def test_deleting_staff_or_year_with_assignments_is_a_clear_400(self):
+        """M5: PROTECT links from approval records used to surface as a 500."""
+        client = self._client_as(self.owner_user)
+        with tenant_context(self.school):
+            old_year = AcademicYear.objects.create(name="2025", start_date=datetime.date(2025, 1, 1),
+                                                   end_date=datetime.date(2025, 12, 31), is_current=False)
+        self._assign("controller", self.ctrl2, year=old_year)
+        for url in (f"/api/staff/members/{self.hod.id}/", f"/api/academics/academic-years/{old_year.id}/"):
+            r = client.delete(url, HTTP_HOST=self.DOMAIN)
+            self.assertEqual((r.status_code, r.data.get("code")), (400, "protected"), url)
+        with tenant_context(self.school):
+            self.assertTrue(StaffMember.objects.filter(pk=self.hod.pk).exists())
+            self.assertTrue(AcademicYear.objects.filter(pk=old_year.pk).exists())
+            self.assertTrue(ExamResponsibility.objects.filter(pk=self.hod_assignment.pk).exists())
+
     def test_responsibility_api_validates_and_never_deletes(self):
         client = self._client_as(self.owner_user)
         url = "/api/examinations/responsibilities/"

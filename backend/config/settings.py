@@ -267,6 +267,8 @@ REST_FRAMEWORK = {
         "accounts.authentication.JWTCookieAuthentication",
     ),
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # Turns PROTECT-blocked deletes into a clear 400 instead of a 500.
+    "EXCEPTION_HANDLER": "core.exceptions.exception_handler",
     # Strict fallback for any view that forgets to declare its own permissions: the caller must be
     # authenticated and belong to the current tenant. Public endpoints (signup, login, refresh,
     # public admissions, payment return URLs, ...) all declare AllowAny explicitly.
