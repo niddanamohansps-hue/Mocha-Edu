@@ -34,7 +34,10 @@ export interface EndpointTiming {
 }
 
 export interface ApiTimings {
+    /** 1 = the current clock hour so far; 24 = the last 24 hours. Timings are stored per clock hour. */
     hours: number;
+    /** When the window starts (on the hour). */
+    since?: string;
     requests: number;
     avg_ms: number;
     p50_ms: number | null;

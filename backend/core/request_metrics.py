@@ -188,6 +188,8 @@ def summary(schema, hours=24):
         overall["buckets"] = [a + b for a, b in zip(overall["buckets"], acc["buckets"])]
     return {
         "hours": hours,
+        # Timings are kept per clock hour, so a window starts on the hour: "1" is the current hour so far.
+        "since": (now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=hours - 1)).isoformat(),
         "requests": overall["n"],
         "avg_ms": round(overall["ms"] / overall["n"]) if overall["n"] else 0,
         "p50_ms": _percentile(overall["buckets"], 0.50),

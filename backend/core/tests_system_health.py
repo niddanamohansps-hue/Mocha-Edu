@@ -136,6 +136,21 @@ class RedisTelemetryTests(SimpleTestCase):
             self.assertEqual(result["requests"], 1)
             self.assertEqual(result["server_errors"], 0)
 
+    def test_the_one_hour_window_counts_only_the_current_clock_hour(self):
+        now = datetime.now(dt_timezone.utc)
+        with mock.patch.object(request_metrics, "_hour", return_value=request_metrics._hour(now - timedelta(hours=3))):
+            record("school_x", "GET /api/old/", 500, 30)  # an error from three hours ago, already fixed
+        record("school_x", "GET /api/now/", 200, 30)
+        record("school_x", "GET /api/now/", 200, 40)
+        day, hour = summary("school_x"), summary("school_x", hours=1)
+        self.assertEqual((day["requests"], day["server_errors"]), (3, 1))
+        self.assertEqual((hour["requests"], hour["server_errors"], hour["hours"]), (2, 0, 1))
+        self.assertEqual([r["endpoint"] for r in hour["endpoints"]], ["/api/now/"])
+        since = datetime.fromisoformat(hour["since"])
+        self.assertEqual((since.minute, since.second, since.microsecond), (0, 0, 0))
+        self.assertLessEqual(since, now)
+        self.assertEqual(datetime.fromisoformat(day["since"]), since - timedelta(hours=23))
+
     def test_schools_stay_apart_within_one_environment(self):
         record("school_x", "GET /api/things/", 500, 30)
         record("school_y", "GET /api/other/", 200, 10)
@@ -270,6 +285,17 @@ class SystemHealthApiTests(TransactionTestCase):
         response = self._client("sh_operator").get("/api/system-health/", HTTP_HOST=self.DOMAIN)
         self.assertEqual(response.data["services"]["background_jobs"]["status"], "ok")
         self.assertIsNotNone(cache.get(heartbeat_key()))
+
+    def test_the_page_can_ask_for_this_hour_or_the_last_24_hours_only(self):
+        client = self._client("sh_owner")
+        for hours, expected in (("1", 1), ("24", 24), (None, 24)):
+            params = {"hours": hours} if hours else {}
+            response = client.get("/api/system-health/", params, HTTP_HOST=self.DOMAIN)
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response.data["api"]["hours"], expected)
+            self.assertIn("since", response.data["api"])
+        for bad in ("7", "0", "abc", "-1"):
+            self.assertEqual(client.get("/api/system-health/", {"hours": bad}, HTTP_HOST=self.DOMAIN).status_code, 400, bad)
 
     def test_needs_the_permission(self):
         response = self._client("sh_clerk").get("/api/system-health/", HTTP_HOST=self.DOMAIN)

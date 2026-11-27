@@ -36,7 +36,7 @@ import { LoadingState } from "@/components/feedback/LoadingState";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import Unauthorized from "@/components/Unauthorized";
-import { useSystemHealth } from "@/hooks/useSystemHealth";
+import { useSystemHealth, type HealthWindow } from "@/hooks/useSystemHealth";
 import { usePermissions } from "@/providers/PermissionProvider";
 import { EndpointTiming, ServiceStatus, SystemHealth } from "@/types/SystemHealth";
 import {
@@ -196,7 +196,7 @@ function emailSymptom(email: SystemHealth["services"]["email_queue"]): string | 
     return parts.length ? `${parts.join("; ")}.` : undefined;
 }
 
-function EndpointTable({ endpoints }: { endpoints: EndpointTiming[] }) {
+function EndpointTable({ endpoints, period }: { endpoints: EndpointTiming[]; period: string }) {
     const [search, setSearch] = useState("");
     const [view, setView] = useState<ViewFilter>("all");
     const [sort, setSort] = useState<SortKey>("errors");
@@ -246,7 +246,7 @@ function EndpointTable({ endpoints }: { endpoints: EndpointTiming[] }) {
             {rows.length === 0 ? (
                 <EmptyState
                     title="No endpoints match"
-                    description={view === "errors" ? "No endpoint answered a server error in the last 24 hours." : "Try another search or filter."}
+                    description={view === "errors" ? `No endpoint answered a server error ${period}.` : "Try another search or filter."}
                     className="py-10 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800"
                 />
             ) : (
@@ -333,7 +333,9 @@ function EndpointTable({ endpoints }: { endpoints: EndpointTiming[] }) {
 
 export default function SystemHealthPage() {
     const { can } = usePermissions();
-    const { data, isLoading, isError, refetch, isFetching } = useSystemHealth();
+    // "This hour" shows what is happening now; the last 24 hours keeps errors that may already be fixed.
+    const [hours, setHours] = useState<HealthWindow>(24);
+    const { data, isLoading, isError, refetch, isFetching } = useSystemHealth(hours);
     const [now, setNow] = useState(() => Date.now());
 
     useEffect(() => {
@@ -397,6 +399,9 @@ export default function SystemHealthPage() {
     const api = data.api;
     const errorRate = api && api.requests ? (api.server_errors / api.requests) * 100 : 0;
     const enoughSamples = !!api && api.requests >= MIN_SAMPLE;
+    // Timings are kept per clock hour, so "this hour" runs from the last full hour (e.g. since 17:00) to now.
+    const since = api?.since ? new Date(api.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
+    const period = hours === 1 ? `this hour${since ? ` (since ${since})` : ""}` : "in the last 24 hours";
 
     return (
         <div className="space-y-6 max-w-6xl">
@@ -466,9 +471,27 @@ export default function SystemHealthPage() {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-slate-200/80 dark:border-slate-800 pb-3">
                     <div className="flex items-center gap-2">
                         <Zap className="h-5 w-5 text-sky-600" />
-                        <h2 className="text-base font-bold text-slate-900 dark:text-white">API response times (last 24 hours)</h2>
+                        <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                            API response times ({hours === 1 ? `this hour${since ? `, since ${since}` : ""}` : "last 24 hours"})
+                        </h2>
                     </div>
-                    <p className="text-xs text-slate-500">This school&apos;s requests only</p>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <div role="group" aria-label="Time period" className="inline-flex rounded-lg border border-slate-200 dark:border-slate-800 p-0.5">
+                            {([[1, "This hour"], [24, "Last 24 hours"]] as const).map(([value, label]) => (
+                                <Button
+                                    key={value}
+                                    size="sm"
+                                    variant={hours === value ? "default" : "ghost"}
+                                    aria-pressed={hours === value}
+                                    className="h-7 px-3 text-xs"
+                                    onClick={() => setHours(value)}
+                                >
+                                    {label}
+                                </Button>
+                            ))}
+                        </div>
+                        <p className="text-xs text-slate-500">This school&apos;s requests only</p>
+                    </div>
                 </div>
 
                 {!api ? (
@@ -479,14 +502,14 @@ export default function SystemHealthPage() {
                     />
                 ) : api.requests === 0 ? (
                     <EmptyState
-                        title="No requests recorded in the last 24 hours"
+                        title={`No requests recorded ${period}`}
                         description="Timings appear here as people use the app."
                         className="py-12 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800"
                     />
                 ) : (
                     <>
                         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                            <Tile icon={Activity} label="Requests" value={api.requests.toLocaleString("en-IN")} hint="Answered in the last 24 hours" />
+                            <Tile icon={Activity} label="Requests" value={api.requests.toLocaleString("en-IN")} hint={`Answered ${period}`} />
                             <Tile
                                 icon={Timer}
                                 label="Typical (p50)"
@@ -526,7 +549,7 @@ export default function SystemHealthPage() {
                                 <Server className="h-4 w-4 text-slate-500" />
                                 <span>By endpoint</span>
                             </h3>
-                            <EndpointTable endpoints={api.endpoints} />
+                            <EndpointTable endpoints={api.endpoints} period={period} />
                         </div>
                     </>
                 )}
