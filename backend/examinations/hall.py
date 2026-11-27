@@ -4,9 +4,16 @@ Marking a student absent also records them as absent on the marks sheet, so the 
 to find out. It never overwrites real work: a student who already has a score, was recorded as medical, malpractice
 or exempt, or whose paper is locked is reported back as a conflict and left as the marks sheet has them. Marking
 someone present again undoes an absence the hall recorded. Nothing can be changed once results are published.
+
+A student marked late sat the paper: the marks sheet treats them exactly like present (the sheet has no "late"), and
+they count as an expected script. Late needs the time they arrived, a time of day in the school's timezone within the
+sitting's start and end (both included); present and absent carry no time. There is no lateness cutoff.
 """
+import re
+
 from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_time
 
 from core.audit import log_action
 
@@ -15,6 +22,7 @@ from .models import ExamInvigilation, ExamMark, ExamMarkChange, ExamSeat, ExamSi
 
 
 HALL_ABSENT_REASON = "Marked absent in the exam hall"
+_LOCAL_TIME = re.compile(r"\d{2}:\d{2}(:\d{2})?")  # HH:MM or HH:MM:SS, the school's local time
 
 
 class HallError(Exception):
@@ -52,6 +60,7 @@ def room_attendance(sitting, room):
                 "subject": s.schedule.subject.name,
                 "seat": s.seat_number,
                 "status": s.hall_status,
+                "arrival_time": s.hall_arrival_time,
             }
             for s in seats
         ],
@@ -85,6 +94,18 @@ def _apply_to_marks(seat, absent, user_id):
     return None
 
 
+def _lock_sitting(sitting):
+    """Take the sitting lock before touching its seats or reports - the protocol clear_seating and allocate_rooms
+    follow too, so attendance or a report cannot slip in between their check and their delete."""
+    from .allocation import AllocationError
+    from .booking import lock_sitting
+
+    try:
+        return lock_sitting(sitting.pk)
+    except AllocationError as exc:
+        raise HallError(str(exc))
+
+
 @transaction.atomic
 def mark_attendance(sitting, room, records, *, user, request=None):
     if Examination.objects.filter(pk=sitting.examination_id, is_published=True).exists():
@@ -92,25 +113,37 @@ def mark_attendance(sitting, room, records, *, user, request=None):
     if not records:
         raise HallError("Choose who was present and who was absent.")
 
+    # Lock order (booking.py): the examination, then the sitting, then its seats. The examination comes first because
+    # the marks write below locks it (FOR UPDATE, when marks approval is on); taking it here, in that same mode,
+    # keeps hall marking from holding the sitting while waiting on the examination - the reverse of paper writes.
+    exam = Examination.objects.select_for_update().only("is_published").get(pk=sitting.examination_id)
+    if exam.is_published:  # re-read under the lock: a publish that committed while we waited is seen
+        raise HallError("The results are published, so attendance can no longer be changed.")
+    sitting = _lock_sitting(sitting)
     seats = {
         str(s.student_id): s
         for s in ExamSeat.objects.select_for_update(of=("self",)).select_related("schedule", "student__profile").filter(sitting=sitting, room=room)
     }
+    if not seats:
+        # Read after the sitting lock: a seating cleared or re-allocated meanwhile is seen here, never overwritten.
+        raise HallError("Nobody is seated in this room for this sitting any more. Reload the seating plan.")
     parsed = []
     for record in records:
         student_id, status = str(record.get("student")), record.get("status")
-        if status not in ("present", "absent"):
-            raise HallError("Each student must be marked present or absent.")
+        if status not in ExamSeat.HallStatus.values:
+            raise HallError("Each student must be marked present, late or absent.")
         if student_id not in seats:
             raise HallError("A student in the list is not seated in this room for this sitting.")
-        parsed.append((seats[student_id], status))
+        parsed.append((seats[student_id], status, _arrival_time(sitting, status, record.get("arrival_time"))))
 
     now = timezone.now()
-    conflicts, absent_count = [], 0
-    for seat, status in parsed:
-        seat.hall_status, seat.hall_marked_by_user_id, seat.hall_marked_at = status, getattr(user, "id", None), now
-        seat.save(update_fields=["hall_status", "hall_marked_by_user_id", "hall_marked_at"])
+    conflicts, absent_count, late_count = [], 0, 0
+    for seat, status, arrival in parsed:
+        seat.hall_status, seat.hall_arrival_time = status, arrival
+        seat.hall_marked_by_user_id, seat.hall_marked_at = getattr(user, "id", None), now
+        seat.save(update_fields=["hall_status", "hall_arrival_time", "hall_marked_by_user_id", "hall_marked_at"])
         absent_count += int(status == "absent")
+        late_count += int(status == "late")
         problem = _apply_to_marks(seat, status == "absent", getattr(user, "id", None))
         if problem:
             conflicts.append(
@@ -122,31 +155,58 @@ def mark_attendance(sitting, room, records, *, user, request=None):
             )
     log_action(
         request, "exam_hall_attendance_marked", "ExamSitting", str(sitting.id),
-        {"room": str(room.id), "students": len(parsed), "absent": absent_count},
+        {"room": str(room.id), "students": len(parsed), "absent": absent_count, "late": late_count},
     )
-    return {"saved": len(parsed), "absent": absent_count, "conflicts": conflicts}
+    return {"saved": len(parsed), "absent": absent_count, "late": late_count, "conflicts": conflicts}
+
+
+def _arrival_time(sitting, status, value):
+    """The arrival time to store for one record: required and within the sitting for late, empty for anything else."""
+    if status != "late":
+        if value not in (None, ""):
+            raise HallError("An arrival time is recorded only for a student marked late.")
+        return None
+    if value in (None, ""):
+        raise HallError("Enter the time each late student arrived.")
+    # Only a plain local time is accepted: parse_time would quietly drop a timezone offset such as "+05:30".
+    arrival = None
+    if isinstance(value, str) and _LOCAL_TIME.fullmatch(value.strip()):
+        try:
+            arrival = parse_time(value.strip())
+        except ValueError:
+            arrival = None
+    if arrival is None:
+        raise HallError("Enter the arrival time as hours and minutes, for example 09:20.")
+    if not sitting.start_time <= arrival <= sitting.end_time:
+        raise HallError(
+            f"The arrival time must be between {sitting.start_time:%H:%M} and {sitting.end_time:%H:%M}, "
+            "when this sitting runs."
+        )
+    return arrival
 
 
 # ---- the room report: scripts collected and incidents -----------------------------------------
 
 
 def _counts(sitting, room):
-    """``(seated, absent)`` for a room at a sitting, from the seating plan and the hall attendance."""
+    """``(seated, absent, late)`` for a room at a sitting, from the seating plan and the hall attendance. Late students
+    sat the paper, so they are not taken off the scripts expected."""
     seats = ExamSeat.objects.filter(sitting=sitting, room=room)
-    return seats.count(), seats.filter(hall_status="absent").count()
+    return seats.count(), seats.filter(hall_status="absent").count(), seats.filter(hall_status="late").count()
 
 
 def room_report(sitting, room):
     """The report as it stands, with how many scripts were expected: everyone seated except those the hall marked
-    absent (someone not yet marked is assumed to have sat)."""
+    absent (someone not yet marked, or marked late, is counted as having sat)."""
     from .models import ExamRoomReport
 
-    seated, absent = _counts(sitting, room)
+    seated, absent, late = _counts(sitting, room)
     expected = seated - absent
     report = ExamRoomReport.objects.filter(sitting=sitting, room=room).first()
     return {
         "seated": seated,
         "absent": absent,
+        "late": late,
         "expected": expected,
         "submitted": report is not None,
         "scripts_collected": report.scripts_collected if report else None,
@@ -154,7 +214,15 @@ def room_report(sitting, room):
         "incidents": report.incidents if report else "",
         "submitted_by": report.submitted_by_name if report else "",
         "submitted_at": report.updated_at if report else None,
+        # The handover state that freezes the report (BD9), or null while it can still be changed.
+        "frozen_by_handover": _frozen_state(sitting, room),
     }
+
+
+def _frozen_state(sitting, room):
+    from .handover import room_report_frozen
+
+    return room_report_frozen(sitting.pk, room.pk)
 
 
 @transaction.atomic
@@ -163,11 +231,22 @@ def submit_room_report(sitting, room, *, scripts_collected, incidents, user, req
 
     if Examination.objects.filter(pk=sitting.examination_id, is_published=True).exists():
         raise HallError("The results are published, so this report can no longer be changed.")
+    # The sitting lock first: a report cannot be inserted between a clear's or re-allocation's check and its delete,
+    # and the seat count below is read after any such change has committed.
+    sitting = _lock_sitting(sitting)
+    # BD9: once the room's scripts have been sent, the report is the record they were counted against. Read under the
+    # sitting lock, which sending takes too, so a send and a report change never interleave.
+    from .handover import room_report_frozen
+
+    frozen = room_report_frozen(sitting.pk, room.pk)
+    if frozen:
+        raise HallError("The answer scripts of this room have been handed over to the Exam Cell, so the room report "
+                        "is frozen and can no longer be changed.")
     try:
         scripts = int(scripts_collected)
     except (TypeError, ValueError):
         raise HallError("Enter the number of scripts collected.")
-    seated, _ = _counts(sitting, room)
+    seated, _, _ = _counts(sitting, room)
     if not seated:
         raise HallError("Nobody is seated in this room for this sitting.")
     if scripts < 0 or scripts > seated:
@@ -198,6 +277,7 @@ def room_reports_overview(examination):
             seats = ExamSeat.objects.filter(sitting=sitting, room_id=room_id)
             seated = seats.count()
             absent = seats.filter(hall_status="absent").count()
+            late = seats.filter(hall_status="late").count()
             report = ExamRoomReport.objects.filter(sitting=sitting, room_id=room_id).select_related("room").first()
             room = report.room if report else seats.select_related("room").first().room
             expected = seated - absent
@@ -211,6 +291,7 @@ def room_reports_overview(examination):
                     "end_time": sitting.end_time,
                     "seated": seated,
                     "absent": absent,
+                    "late": late,
                     "expected": expected,
                     "submitted": report is not None,
                     "scripts_collected": report.scripts_collected if report else None,

@@ -404,6 +404,30 @@ SYSTEM_PERMISSIONS = [
         "description": "Allocate students to exam rooms and seats, and staff to invigilation duties",
     },
     {
+        "codename": "manage_script_handover",
+        "name": "Manage Answer-Script Handover",
+        "module": "Examinations",
+        "description": "Hand over any room's answer scripts, cancel transfers, and receive scripts for the Exam Cell",
+    },
+    {
+        "codename": "receive_exam_scripts",
+        "name": "Receive Answer Scripts (Exam Cell)",
+        "module": "Examinations",
+        "description": "Count and receive, or refuse, answer scripts handed over to the Exam Cell (never ones you sent)",
+    },
+    {
+        "codename": "view_script_handover",
+        "name": "View Answer-Script Handover",
+        "module": "Examinations",
+        "description": "See every room's answer-script batches, their custody history and discrepancies",
+    },
+    {
+        "codename": "assign_evaluators",
+        "name": "Assign Evaluators & Issue Scripts",
+        "module": "Examinations",
+        "description": "Name the evaluator of each paper and issue the Exam Cell's answer scripts to them",
+    },
+    {
         "codename": "moderate_exam_marks",
         "name": "Moderate Exam Marks",
         "module": "Examinations",

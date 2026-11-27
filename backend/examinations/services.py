@@ -8,6 +8,7 @@ import logging
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Q
 from rest_framework import serializers
 
 logger = logging.getLogger(__name__)
@@ -134,7 +135,8 @@ def get_section_roster_student_ids(section_id):
 
 # --- ExamSchedule validation ---------------------------------------------
 
-def validate_exam_schedule(*, examination, subject, section, academic_year, date, start_time, end_time, period, room, exclude_id=None):
+def validate_exam_schedule(*, examination, subject, section, academic_year, date, start_time, end_time, period, room,
+                           exclude_id=None, instance=None):
     """
     Runs every "before create/update" rule for an ExamSchedule. Raises
     serializers.ValidationError with a clear, field-scoped message.
@@ -167,6 +169,17 @@ def validate_exam_schedule(*, examination, subject, section, academic_year, date
             {"date": "Exam date must fall within the examination's date range."}
         )
 
+    check_schedule_conflicts(
+        examination=examination, subject=subject, section=section, date=date, start_time=start_time,
+        end_time=end_time, room=room, exclude_id=exclude_id or getattr(instance, "pk", None), instance=instance,
+    )
+
+
+def check_schedule_conflicts(*, examination, subject, section, date, start_time, end_time, room, exclude_id=None,
+                             instance=None):
+    """The booking rules for a paper: section overlap, room overlap with other papers and with seating, and room
+    capacity. Runs once unlocked (for quick, clear errors) and again under lock_schedule_resources()."""
+    from . import booking
     from .models import ExamSchedule
 
     overlap_qs = ExamSchedule.objects.filter(date=date).filter(
@@ -180,10 +193,223 @@ def validate_exam_schedule(*, examination, subject, section, academic_year, date
             {"section": "This section already has an overlapping exam scheduled at this time."}
         )
 
-    if room is not None and overlap_qs.filter(room=room).exists():
+    check_paper_gap(section=section, date=date, start_time=start_time, end_time=end_time, exclude_id=exclude_id,
+                    instance=instance)
+
+    if room is None:
+        return
+    # Papers of the same sitting (same examination, date and start time) may share a room: classes are commonly
+    # seated together in one hall. Papers of any other sitting that overlaps in time may not.
+    same_sitting = Q(examination_id=examination.pk) & Q(start_time=start_time)
+    if overlap_qs.filter(room=room).exclude(same_sitting).exists():
         raise serializers.ValidationError(
             {"room": "This room is already booked for another exam at this time."}
         )
+    if booking.rooms_used_by_seating(
+        date, start_time, end_time, examination_id=examination.pk, start_time=start_time, room_ids=[room.pk],
+        exclude_schedule_id=exclude_id,
+    ):
+        raise serializers.ValidationError(
+            {"room": "This room is in use by another sitting's seating plan at this time."}
+        )
+
+    # Capacity: only when the room or the section is new for this paper, so a later time-only edit is not refused
+    # because a class has grown. A capacity of 0 means "not set" (seating refuses such rooms anyway). The papers of
+    # this sitting that already share the room count too: together they must fit.
+    changed = instance is None or instance.room_id != room.pk or instance.section_id != section.pk
+    if changed and room.capacity > 0:
+        heads = booking.paper_head_count(examination, section, subject)
+        sharing = overlap_qs.filter(same_sitting, room=room).select_related("examination", "section", "subject")
+        others = sum(booking.paper_head_count(p.examination, p.section, p.subject) for p in sharing)
+        if heads + others > room.capacity:
+            if others:
+                message = (f"{room.name} holds {room.capacity}; other papers of this sitting already put {others} "
+                           f"students there, and this paper has {heads}.")
+            else:
+                message = f"{room.name} holds {room.capacity}; this paper has {heads} students."
+            raise serializers.ValidationError({"room": message})
+
+
+def _shift(day, at, minutes):
+    """``at`` on ``day`` moved by ``minutes``, kept within that day (a paper's times never cross midnight)."""
+    from datetime import datetime, time, timedelta
+
+    moved = datetime.combine(day, at) + timedelta(minutes=minutes)
+    if moved.date() < day:
+        return time.min
+    if moved.date() > day:
+        return time.max
+    return moved.time()
+
+
+def paper_gap_minutes():
+    """The school's minimum gap between papers of one section, in minutes, or None while the rule is off. Read
+    without a lock: a paper save uses the setting as last committed."""
+    from .models import ExaminationSettings
+
+    row = ExaminationSettings.load()
+    return row.min_paper_gap_minutes if row.min_paper_gap_enabled else None
+
+
+def check_paper_gap(*, section, date, start_time, end_time, exclude_id=None, instance=None):
+    """The back-to-back rule (when the school turns it on): another paper of the same section on the same day must
+    end at least the gap before this one starts, or start at least the gap after it ends. Exactly the gap is
+    allowed. It covers every examination, supplementary ones included, like the overlap rule above. It is checked
+    only for a new paper or when the date, start time, end time or section changes, so an unrelated edit to a paper
+    that was scheduled before the rule was turned on is not refused. The regular timetable is not consulted."""
+    from .models import ExamSchedule
+
+    gap = paper_gap_minutes()
+    if gap is None:
+        return
+    if instance is not None and (
+        instance.date == date and instance.start_time == start_time and instance.end_time == end_time
+        and instance.section_id == section.pk
+    ):
+        return
+    near = ExamSchedule.objects.filter(
+        section=section, date=date,
+        start_time__lt=_shift(date, end_time, gap), end_time__gt=_shift(date, start_time, -gap),
+    )
+    if exclude_id:
+        near = near.exclude(id=exclude_id)
+    other = near.select_related("subject").order_by("start_time").first()
+    if other is not None:
+        # A list, so the response has the same shape whether this is raised in validation or in the locked re-check.
+        raise serializers.ValidationError({"section": [
+            f"This section has another paper ({other.subject.name}, {other.start_time:%H:%M}-{other.end_time:%H:%M}) "
+            f"on this day. Papers of the same section must be at least {gap} minutes apart."
+        ]})
+
+
+def paper_gap_violations(gap, limit=50):
+    """Pairs of existing papers of one section on one day that are closer than ``gap`` minutes (overlaps excluded:
+    those were never allowed). For the warning shown when the rule is turned on or tightened; nothing is changed."""
+    from .models import ExamSchedule
+
+    papers = (ExamSchedule.objects.select_related("examination", "subject", "section__level")
+              .order_by("section_id", "date", "start_time"))
+    found, total, previous = [], 0, None
+    for paper in papers.iterator():
+        if (previous is not None and previous.section_id == paper.section_id and previous.date == paper.date
+                and previous.end_time <= paper.start_time < _shift(paper.date, previous.end_time, gap)):
+            total += 1
+            if len(found) < limit:
+                found.append({
+                    "section": f"{paper.section.level.name} {paper.section.name}",
+                    "date": paper.date.isoformat(),
+                    "earlier": {"id": str(previous.id), "examination": previous.examination.name,
+                                "subject": previous.subject.name, "end_time": previous.end_time.strftime("%H:%M")},
+                    "later": {"id": str(paper.id), "examination": paper.examination.name,
+                              "subject": paper.subject.name, "start_time": paper.start_time.strftime("%H:%M")},
+                })
+        if previous is None or previous.section_id != paper.section_id or previous.date != paper.date \
+                or paper.end_time > previous.end_time:
+            previous = paper
+    return {"count": total, "pairs": found}
+
+
+def lock_and_recheck_schedule(serializer):
+    """Call inside transaction.atomic(), after is_valid() and immediately before save(). Locks the sections and rooms
+    the paper uses now and used before (an update can free or move them), then repeats the booking checks under
+    the lock, so two simultaneous saves cannot both book the same section or room."""
+    from . import booking
+
+    instance = serializer.instance
+    data = serializer.validated_data
+
+    def value(field):
+        return data[field] if field in data else getattr(instance, field, None)
+
+    # Lock order (booking.py): examination(s), then sittings, then sections, then rooms, then staff.
+    examination = value("examination")
+    locked_exams = set(booking.lock_examinations([examination.pk, getattr(instance, "examination_id", None)]))
+    if instance is not None:
+        # Every write to this examination's papers waited on the lock above, so re-read what the paper is now.
+        _refresh_paper(instance, locked_exams)
+    examination, section, room = value("examination"), value("section"), value("room")
+    new_key = (examination.pk, value("date"), value("start_time"))
+    old_key = None if instance is None else _schedule_key(instance)
+    keys = {new_key} | ({old_key} if old_key else set())
+    sittings = booking.lock_sittings_for_keys(keys)
+    if instance is not None and old_key != new_key:
+        from .models import ExamSeat
+
+        # Approved rule: a seated paper keeps its date and start time; its seats and attendance are never dropped.
+        if ExamSeat.objects.filter(schedule_id=instance.pk).exists():
+            raise serializers.ValidationError({"non_field_errors": [SEATED_MOVE_MESSAGE]})
+    seated_rooms, duty_staff = booking.dependents_of(sittings)
+    booking.lock_sections([section.pk, getattr(instance, "section_id", None)])
+    booking.lock_rooms([getattr(room, "pk", None), getattr(instance, "room_id", None), *seated_rooms])
+    booking.lock_staff(duty_staff)
+    if room is not None:
+        room.refresh_from_db(fields=["capacity", "name"])
+    check_schedule_conflicts(
+        examination=examination, subject=value("subject"), section=section, date=value("date"),
+        start_time=value("start_time"), end_time=value("end_time"), room=room,
+        exclude_id=getattr(instance, "pk", None), instance=instance,
+    )
+    return keys
+
+
+SEATED_MOVE_MESSAGE = "Clear this sitting's seating first."
+
+
+def _schedule_key(schedule):
+    return (schedule.examination_id, schedule.date, schedule.start_time)
+
+
+CHANGED_MESSAGE = "This paper was just changed or removed by someone else. Reload it and try again."
+
+
+def _refresh_paper(instance, locked_exams):
+    """Re-read a paper's own fields after its examination is locked. If it has meanwhile moved to an examination we
+    do not hold, or is gone, refuse instead of acting on a stale copy."""
+    from .models import ExamSchedule
+
+    fields = ["examination_id", "date", "start_time", "end_time", "section_id", "room_id", "subject_id"]
+    current = ExamSchedule.objects.filter(pk=instance.pk).values(*fields).first()
+    if current is None or current["examination_id"] not in locked_exams:
+        raise serializers.ValidationError({"non_field_errors": [CHANGED_MESSAGE]})
+    for field, val in current.items():
+        setattr(instance, field, val)
+
+
+def lock_for_schedule_delete(schedule):
+    """Inside transaction.atomic(), before the paper's own row is touched: lock its examination (refusing a
+    published one) and its sitting - the sitting before the paper row, so a delete and a seating allocation of the
+    same sitting cannot deadlock - and its sitting's seated rooms and duty staff. Refuses a paper whose seats
+    already carry hall attendance. Returns the sitting keys to refresh after the delete."""
+    from . import booking
+    from .models import ExamSeat
+
+    _refresh_paper(schedule, set(booking.lock_examinations([schedule.examination_id])))
+    key = _schedule_key(schedule)
+    sittings = booking.lock_sittings_for_keys({key})
+    if ExamSeat.objects.filter(schedule_id=schedule.pk).exclude(hall_status="").exists():
+        raise serializers.ValidationError({"non_field_errors": [
+            "Attendance has been recorded in the hall for this paper, so it cannot be deleted."]})
+    from .models import ScriptBatchLine
+
+    # Checked under the examination lock, which preparing a handover batch takes before adding its lines.
+    if ScriptBatchLine.objects.filter(schedule_id=schedule.pk).exists():
+        raise serializers.ValidationError({"non_field_errors": [
+            "This paper's answer scripts are in a handover batch, so it cannot be deleted. Custody records are kept."]})
+    seated_rooms, duty_staff = booking.dependents_of(sittings)
+    booking.lock_rooms(seated_rooms)
+    booking.lock_staff(duty_staff)
+    return {key}
+
+
+def refresh_schedule_sittings(keys):
+    """After a paper is saved or deleted, in the same transaction: keep its sittings in line. A conflict is a 400 and
+    rolls the whole paper change back."""
+    from . import booking
+
+    try:
+        return booking.refresh_sittings(keys)
+    except booking.SittingConflict as exc:
+        raise serializers.ValidationError({"non_field_errors": [str(exc)]})
 
 
 # --- Grading & result calculation -----------------------------------------
