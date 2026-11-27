@@ -32,12 +32,16 @@ class PaperItemSerializer(serializers.ModelSerializer):
     difficulty = serializers.CharField(source="question.difficulty", read_only=True)
     chapter_name = serializers.CharField(source="question.chapter.name", read_only=True, default="")
     question_status = serializers.CharField(source="question.status", read_only=True)
+    part_count = serializers.SerializerMethodField()
 
     class Meta:
         model = PaperQuestion
         fields = ("id", "section", "question", "question_version", "order", "marks", "body", "question_type", "difficulty",
-                  "chapter_name", "question_status")
+                  "chapter_name", "question_status", "alternative_of", "part_count")
         read_only_fields = fields
+
+    def get_part_count(self, item):
+        return len(item.question.parts or [])
 
 
 class PaperSectionSerializer(serializers.ModelSerializer):
@@ -46,7 +50,7 @@ class PaperSectionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PaperSection
-        fields = ("id", "paper", "order", "title", "instructions", "rules", "items")
+        fields = ("id", "paper", "order", "title", "instructions", "attempt_count", "rules", "items")
         read_only_fields = ("id",)
 
     def validate_title(self, value):
@@ -54,6 +58,12 @@ class PaperSectionSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("Give the section a title, such as Section A.")
         return value
+
+    def validate(self, attrs):
+        count = attrs.get("attempt_count", getattr(self.instance, "attempt_count", None))
+        if count and self.instance is not None and self.instance.items.filter(alternative_of__isnull=False).exists():
+            raise serializers.ValidationError({"attempt_count": "This section has \"OR\" questions. Remove them before letting students answer any of its questions."})
+        return attrs
 
     def validate_paper(self, paper):
         if self.instance is not None and paper.pk != self.instance.paper_id:
@@ -83,7 +93,7 @@ class PaperSerializer(serializers.ModelSerializer):
         return f"{paper_services.paper_marks(paper):.2f}"
 
     def get_question_count(self, paper):
-        return paper.items.count()
+        return paper.items.filter(alternative_of__isnull=True).count()
 
     def get_is_released(self, paper):
         return paper_services.is_released(paper)
@@ -119,6 +129,7 @@ class PaperSerializer(serializers.ModelSerializer):
 class AddQuestionSerializer(serializers.Serializer):
     section = serializers.PrimaryKeyRelatedField(queryset=PaperSection.objects.all())
     question = serializers.PrimaryKeyRelatedField(queryset=Question.objects.all())
+    alternative_of = serializers.PrimaryKeyRelatedField(queryset=PaperQuestion.objects.all(), required=False, allow_null=True)
 
 
 class AutofillSerializer(serializers.Serializer):

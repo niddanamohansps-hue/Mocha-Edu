@@ -2,7 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import SimpleRouter
 
 from .paper_views import BlueprintRuleViewSet, PaperSectionViewSet, PaperViewSet
-from .views import ChapterViewSet, MyScopeView, QuestionViewSet, SubjectReviewerViewSet, TopicViewSet
+from .views import ChapterViewSet, MyScopeView, QuestionImageView, QuestionViewSet, SubjectReviewerViewSet, TopicViewSet
 
 router = SimpleRouter()
 router.register(r"chapters", ChapterViewSet, basename="qb-chapter")
@@ -15,5 +15,6 @@ router.register(r"blueprint-rules", BlueprintRuleViewSet, basename="qb-blueprint
 
 urlpatterns = [
     path("my-scope/", MyScopeView.as_view(), name="qb-my-scope"),
+    path("images/<uuid:pk>/", QuestionImageView.as_view(), name="qb-image"),
     path("", include(router.urls)),
 ]

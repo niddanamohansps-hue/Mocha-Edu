@@ -88,7 +88,7 @@ class QuestionSerializer(serializers.ModelSerializer):
         model = Question
         fields = ("id", "subject", "subject_name", "level_name", "chapter", "chapter_name", "topic", "topic_name",
                   "question_type", "difficulty", "marks", "body", "options", "answer", "explanation", "marking_scheme",
-                  "learning_outcome", "status", "version", "author_name", "is_mine", "times_used", "last_used_in",
+                  "learning_outcome", "parts", "parts_to_attempt", "status", "version", "author_name", "is_mine", "times_used", "last_used_in",
                   "submitted_at", "decided_at", "created_at", "updated_at")
         read_only_fields = fields
 
@@ -126,6 +126,8 @@ class QuestionInputSerializer(serializers.Serializer):
     explanation = serializers.CharField(max_length=5000, required=False, allow_blank=True)
     marking_scheme = serializers.CharField(max_length=5000, required=False, allow_blank=True)
     learning_outcome = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    parts = serializers.ListField(child=serializers.DictField(), required=False, max_length=8)
+    parts_to_attempt = serializers.IntegerField(required=False, allow_null=True, min_value=1)
 
     def validate(self, attrs):
         unknown = sorted(set(self.initial_data) - set(self.fields))

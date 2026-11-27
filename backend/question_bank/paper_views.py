@@ -189,10 +189,7 @@ class PaperViewSet(TenantOnlyMixin, viewsets.ModelViewSet):
         svc.log_access(request, paper, kind)
         content = svc.content_for(paper)
         if not with_answers:
-            for section in content["sections"]:
-                for question in section["questions"]:
-                    for key in ("correct", "answer", "explanation", "marking_scheme"):
-                        question.pop(key, None)
+            content = svc.without_answers(content)
         content.update({"status": paper.status, "is_frozen": paper.frozen_content is not None})
         return Response(content)
 
