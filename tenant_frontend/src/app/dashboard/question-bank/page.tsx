@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { FileSpreadsheet, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { QuestionList } from "@/components/dashboard/question-bank/QuestionList";
@@ -32,7 +32,16 @@ export default function QuestionBankPage() {
                         Write a question and submit it. Once a reviewer approves it, it can go into an examination paper.
                     </p>
                 </div>
-                {canWrite && newButton("New question")}
+                {canWrite && (
+                    <div className="flex flex-wrap gap-2">
+                        <Button asChild variant="outline" className="h-10 gap-2">
+                            <Link href="/dashboard/question-bank/import">
+                                <FileSpreadsheet className="h-4 w-4" /> Import from Excel
+                            </Link>
+                        </Button>
+                        {newButton("New question")}
+                    </div>
+                )}
             </div>
 
             <QuestionList
