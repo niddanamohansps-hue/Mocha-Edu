@@ -7,23 +7,14 @@ import {
     LoaderCircle,
     Lock,
     Upload,
-    CheckCircle2,
-    AlertCircle,
     Award,
     FileSpreadsheet,
-    HelpCircle,
     RotateCcw,
-    Sparkles,
     Search,
     X,
-    Clock,
-    User,
-    Users,
     GraduationCap,
     Save,
     FileText,
-    ArrowRight,
-    TrendingUp,
 } from "lucide-react";
 import axiosInstance from "@/lib/axios";
 import {
@@ -45,6 +36,7 @@ import {
 } from "@/types/Examinations";
 import { usePermissions } from "@/providers/PermissionProvider";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/common/PageLayout";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -564,6 +556,9 @@ export default function MarksEntryPage() {
     const saved = useScheduleMarks(scheduleId || undefined);
 
     const [marks, setMarks] = useState<Record<string, Row>>({});
+    // What was last saved, per student, to count unsaved changes.
+    const [baseline, setBaseline] = useState<Record<string, Row>>({});
+    const [show, setShow] = useState<"all" | "missing" | "below" | "absent">("all");
     const [reason, setReason] = useState("");
     const [studentSearch, setStudentSearch] = useState("");
     const [grace, setGrace] = useState<SavedMark | null>(null);
@@ -605,6 +600,7 @@ export default function MarksEntryPage() {
                   };
         }
         setMarks(initial);
+        setBaseline(initial);
         setReason("");
     }, [roster, saved.data]);
 
@@ -714,13 +710,76 @@ export default function MarksEntryPage() {
             { scheduleId: schedule.id, records, reason: reason.trim() },
             {
                 onSuccess: () => {
-                    toast.success("Examination marks committed successfully!");
+                    toast.success("Marks saved");
                 },
                 onError: (err: any) => {
                     toast.error(err?.message || "Failed to submit marks");
                 },
             }
         );
+    };
+
+    const hasComponents = Boolean(schedule?.components && schedule.components.length > 0);
+
+    /** Why a student's row cannot be saved, or null. */
+    const rowProblem = (m: Row | undefined): string | null => {
+        if (!m || m.attendance !== "present") return null;
+        for (const c of hasComponents ? schedule?.components ?? [] : []) {
+            const v = m.components?.[c.id] ?? "";
+            if (v === "") continue;
+            const n = Number(v);
+            if (Number.isNaN(n) || n < 0) return `${c.name}: enter a number, 0 or more.`;
+            if (n > Number(c.max_marks)) return `${c.name}: at most ${Number(c.max_marks)}.`;
+        }
+        if (m.marks_obtained === "") return null;
+        const n = Number(m.marks_obtained);
+        if (Number.isNaN(n) || n < 0) return "Enter a number, 0 or more.";
+        if (n > maxMarks) return `At most ${maxMarks}.`;
+        return null;
+    };
+    const problems = (roster ?? []).filter((s) => rowProblem(marks[s.student])).length;
+    const changed = (roster ?? []).filter((s) => JSON.stringify(marks[s.student]) !== JSON.stringify(baseline[s.student])).length;
+
+    // Warn before leaving the page with marks that are not saved.
+    useEffect(() => {
+        if (!changed) return;
+        const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+        window.addEventListener("beforeunload", warn);
+        return () => window.removeEventListener("beforeunload", warn);
+    }, [changed]);
+
+    const visibleRoster = filteredRoster.filter((s) => {
+        const m = marks[s.student];
+        const present = (m?.attendance ?? "present") === "present";
+        if (show === "missing") return present && (m?.marks_obtained ?? "") === "";
+        if (show === "absent") return !present;
+        if (show === "below") return present && m?.marks_obtained !== "" && Number(m?.marks_obtained) < passMarks;
+        return true;
+    });
+
+    /** Typing "A" (or "AB") in a marks box marks the student absent; otherwise only numbers are taken. */
+    const typed = (student: string, raw: string, onNumber: (v: string) => void) => {
+        const v = raw.trim();
+        if (/^ab?$/i.test(v)) {
+            update(student, { attendance: "absent", marks_obtained: "" });
+            return;
+        }
+        if (/^\d*\.?\d*$/.test(v)) onNumber(v);
+    };
+
+    /** Enter or ↓ moves down the column, ↑ moves up, like a spreadsheet. */
+    const moveFocus = (e: React.KeyboardEvent<HTMLInputElement>, col: string, idx: number) => {
+        if (e.key !== "Enter" && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        e.preventDefault();
+        const step = e.key === "ArrowUp" ? -1 : 1;
+        for (let i = idx + step; i >= 0 && i < visibleRoster.length; i += step) {
+            const el = document.querySelector<HTMLInputElement>(`[data-cell="${col}:${i}"]`);
+            if (el && !el.disabled) {
+                el.focus();
+                el.select();
+                return;
+            }
+        }
     };
 
     if (!canEnter) {
@@ -730,43 +789,37 @@ export default function MarksEntryPage() {
     return (
         <div className="space-y-6 max-w-7xl mx-auto pb-24 animate-in fade-in duration-500">
             {/* 1. Senior Executive Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <Award className="h-7 w-7 text-indigo-600 dark:text-indigo-400" />
-                        <span>Examinations &amp; Marks Entry Desk</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        High-density gradebook, component scoring (Theory / Practical), moderation headroom, and CSV batch imports
-                    </p>
-                </div>
-
-                {/* Right Action Strip */}
-                {schedule && (
-                    <div className="flex items-center gap-2 shrink-0">
-                        {editable && (
+            <PageHeader
+                title="Marks Entry"
+                description="Pick a paper, type each student's marks and save. Press Enter to move to the next student; type A for absent."
+                icon={<Award className="h-5 w-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    schedule ? (
+                        <div className="flex items-center gap-2 shrink-0">
+                            {editable && (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setImporting(true)}
+                                    className="h-9 px-3 gap-1.5 text-xs font-semibold border-slate-200 dark:border-slate-800 cursor-pointer shadow-2xs"
+                                >
+                                    <Upload className="h-3.5 w-3.5 text-slate-500" />
+                                    <span>Import CSV</span>
+                                </Button>
+                            )}
                             <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => setImporting(true)}
+                                onClick={() => setShowHistory((v) => !v)}
                                 className="h-9 px-3 gap-1.5 text-xs font-semibold border-slate-200 dark:border-slate-800 cursor-pointer shadow-2xs"
                             >
-                                <Upload className="h-3.5 w-3.5 text-slate-500" />
-                                <span>Import CSV</span>
+                                <History className="h-3.5 w-3.5 text-slate-500" />
+                                <span>{showHistory ? "Hide changes" : "Change history"}</span>
                             </Button>
-                        )}
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setShowHistory((v) => !v)}
-                            className="h-9 px-3 gap-1.5 text-xs font-semibold border-slate-200 dark:border-slate-800 cursor-pointer shadow-2xs"
-                        >
-                            <History className="h-3.5 w-3.5 text-slate-500" />
-                            <span>{showHistory ? "Hide History" : "Audit History"}</span>
-                        </Button>
-                    </div>
-                )}
-            </div>
+                        </div>
+                    ) : undefined
+                }
+            />
 
             {/* 2. Control Card: Examination & Subject Schedule Selectors */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-2xs space-y-4">
@@ -775,7 +828,7 @@ export default function MarksEntryPage() {
                     <div className="md:col-span-5 space-y-1.5">
                         <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                             <GraduationCap className="h-3.5 w-3.5 text-slate-500" />
-                            Examination Term <span className="text-rose-500">*</span>
+                            Examination
                         </label>
                         <Select
                             value={examinationId}
@@ -801,7 +854,7 @@ export default function MarksEntryPage() {
                     <div className="md:col-span-7 space-y-1.5">
                         <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                             <FileText className="h-3.5 w-3.5 text-slate-500" />
-                            Assigned Subject &amp; Section Schedule <span className="text-rose-500">*</span>
+                            Paper (subject and class)
                         </label>
                         <Select
                             value={scheduleId}
@@ -814,9 +867,11 @@ export default function MarksEntryPage() {
                             <SelectTrigger className="h-10 text-xs border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 font-medium">
                                 <SelectValue
                                     placeholder={
-                                        schedules?.length
-                                            ? "Select subject & section..."
-                                            : "No schedules assigned for this exam"
+                                        !examinationId
+                                            ? "Choose the examination first"
+                                            : schedules?.length
+                                              ? "Choose a paper"
+                                              : "No papers in this examination yet"
                                     }
                                 />
                             </SelectTrigger>
@@ -827,7 +882,9 @@ export default function MarksEntryPage() {
                                             <span className="font-semibold text-slate-900 dark:text-white">
                                                 {s.subject_name}
                                             </span>
-                                            <span className="text-slate-400">• Section {s.section_name}</span>
+                                            <span className="text-slate-400">
+                                                • {s.level_name ? `${s.level_name} - ${s.section_name}` : `Section ${s.section_name}`}
+                                            </span>
                                             <span className="text-[10px] text-slate-400">
                                                 ({s.date || "Date not set"})
                                             </span>
@@ -846,17 +903,17 @@ export default function MarksEntryPage() {
                             variant="outline"
                             className="bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300"
                         >
-                            Max Score: {maxMarks}
+                            Out of {maxMarks}
                         </Badge>
                         <Badge
                             variant="outline"
                             className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
                         >
-                            Passing Benchmark: {passMarks}
+                            Pass mark {passMarks}
                         </Badge>
                         {schedule.components && schedule.components.length > 0 && (
                             <span className="text-[11px] text-slate-500">
-                                Components:{" "}
+                                Parts:{" "}
                                 {schedule.components.map((c) => `${c.name} (${Number(c.max_marks)})`).join(" + ")}
                             </span>
                         )}
@@ -865,11 +922,16 @@ export default function MarksEntryPage() {
             </div>
 
             {/* Status Banners */}
+            {saved.data?.evaluator && (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Answer scripts evaluated by <span className="font-semibold">{saved.data.evaluator.evaluator}</span>
+                </p>
+            )}
             {published && (
                 <div className="flex items-center gap-2 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300 text-xs font-semibold px-4 py-3 rounded-xl border border-sky-200 dark:border-sky-800 shadow-2xs">
                     <Lock className="h-4 w-4 shrink-0 text-sky-600" />
                     <span>
-                        Examination results have been published to the student portal. Marks modification is restricted to administrative recheck approvals and grace moderation.
+                        Results are published, so marks can no longer be typed here. A mark can still change through a recheck or grace marks.
                     </span>
                 </div>
             )}
@@ -878,8 +940,8 @@ export default function MarksEntryPage() {
                     <Lock className="h-4 w-4 shrink-0 text-amber-600" />
                     <span>
                         {canManage
-                            ? "This schedule is locked for auditing. Administrators can correct scores by submitting an audit reason below."
-                            : "This schedule is locked by the exam department. Marks entry is in read-only mode."}
+                            ? "This paper is locked. You can still correct marks, but you must give a reason when you save."
+                            : "This paper is locked by the Exam Cell, so you can only view the marks."}
                     </span>
                 </div>
             )}
@@ -908,8 +970,8 @@ export default function MarksEntryPage() {
             {/* Empty, Loading, and Error States */}
             {!scheduleId && (
                 <EmptyState
-                    title="Select an examination and assigned schedule"
-                    description="Choose your subject examination from the dropdown above to open the grading roster."
+                    title="Choose an examination and a paper"
+                    description="Your students will appear here, ready for their marks."
                     className="py-16 text-slate-500"
                 />
             )}
@@ -935,111 +997,70 @@ export default function MarksEntryPage() {
             {/* 3. Main Gradebook Desk View */}
             {scheduleId && roster && roster.length > 0 && schedule && saved.data && (
                 <div className="space-y-4">
-                    {/* 3A. Real-Time Grade Pulse & Performance Strip */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-                        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3 shadow-2xs">
-                            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
-                                Cohort Size
-                            </span>
-                            <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
-                                {stats.total}
-                            </div>
-                            <span className="text-[10px] text-slate-400 font-medium">Students</span>
-                        </div>
-
-                        <div className="bg-white dark:bg-slate-900 border border-indigo-200/60 dark:border-indigo-900/60 rounded-xl p-3 shadow-2xs">
-                            <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider block">
-                                Graded
-                            </span>
-                            <div className="text-xl font-bold text-indigo-700 dark:text-indigo-300 mt-1">
-                                {stats.graded}
-                            </div>
-                            <span className="text-[10px] text-indigo-600/80 dark:text-indigo-400/80 font-medium">
-                                {Math.round((stats.graded / (stats.total || 1)) * 100)}% scored
-                            </span>
-                        </div>
-
-                        <div className="bg-white dark:bg-slate-900 border border-emerald-200/60 dark:border-emerald-900/60 rounded-xl p-3 shadow-2xs">
-                            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block">
-                                Passed
-                            </span>
-                            <div className="text-xl font-bold text-emerald-700 dark:text-emerald-300 mt-1">
-                                {stats.passed}
-                            </div>
-                            <span className="text-[10px] text-emerald-600/80 dark:text-emerald-400/80 font-medium">
-                                &gt;= {passMarks} Marks
-                            </span>
-                        </div>
-
-                        <div className="bg-white dark:bg-slate-900 border border-rose-200/60 dark:border-rose-900/60 rounded-xl p-3 shadow-2xs">
-                            <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 uppercase tracking-wider block">
-                                Below Passing
-                            </span>
-                            <div className="text-xl font-bold text-rose-700 dark:text-rose-300 mt-1">
-                                {stats.failed}
-                            </div>
-                            <span className="text-[10px] text-rose-600/80 dark:text-rose-400/80 font-medium">
-                                Attention required
-                            </span>
-                        </div>
-
-                        <div className="bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-900/60 rounded-xl p-3 shadow-2xs">
-                            <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider block">
-                                Absent / Exempt
-                            </span>
-                            <div className="text-xl font-bold text-amber-700 dark:text-amber-300 mt-1">
-                                {stats.absent}
-                            </div>
-                            <span className="text-[10px] text-amber-600/80 dark:text-amber-400/80 font-medium">
-                                Non-present
-                            </span>
-                        </div>
-
-                        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3 shadow-2xs">
-                            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
-                                Class Average
-                            </span>
-                            <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
-                                {stats.avg}
-                            </div>
-                            <span className="text-[10px] text-slate-400 font-medium">Out of {maxMarks}</span>
-                        </div>
-
-                        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3 shadow-2xs">
-                            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
-                                Class Highest
-                            </span>
-                            <div className="text-xl font-bold text-indigo-600 dark:text-indigo-400 mt-1">
-                                {stats.top}
-                            </div>
-                            <span className="text-[10px] text-slate-400 font-medium">Top score</span>
-                        </div>
-                    </div>
-
-                    {/* 3B. Student Quick Search */}
-                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3 shadow-2xs flex items-center justify-between gap-3">
-                        <div className="relative flex-1 max-w-sm">
-                            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                            <Input
-                                placeholder="Search student by name or enrollment ID..."
-                                value={studentSearch}
-                                onChange={(e) => setStudentSearch(e.target.value)}
-                                className="h-9 pl-8.5 pr-8 text-xs border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 font-medium"
-                            />
-                            {studentSearch && (
-                                <button
-                                    type="button"
-                                    onClick={() => setStudentSearch("")}
-                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
-                                >
-                                    <X className="w-3 h-3" />
-                                </button>
+                    {/* 3A. Progress, and filters for what still needs doing */}
+                    <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                                {stats.graded + stats.absent} of {stats.total} students done
+                            </p>
+                            {stats.graded > 0 && (
+                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                    Average {stats.avg} · Highest {stats.top} (out of {maxMarks})
+                                </p>
                             )}
                         </div>
-
-                        <span className="text-xs text-slate-400 font-medium">
-                            Showing {filteredRoster.length} of {roster.length} students
-                        </span>
+                        <div className="flex h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" aria-hidden>
+                            <div className="bg-emerald-500" style={{ width: `${(stats.passed / (stats.total || 1)) * 100}%` }} />
+                            <div className="bg-rose-500" style={{ width: `${(stats.failed / (stats.total || 1)) * 100}%` }} />
+                            <div className="bg-amber-400" style={{ width: `${(stats.absent / (stats.total || 1)) * 100}%` }} />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Show students">
+                                {(
+                                    [
+                                        ["all", `All (${stats.total})`, ""],
+                                        ["missing", `Not entered (${stats.present - stats.graded})`, "text-slate-700 dark:text-slate-300"],
+                                        ["below", `Below pass (${stats.failed})`, "text-rose-700 dark:text-rose-400"],
+                                        ["absent", `Absent (${stats.absent})`, "text-amber-700 dark:text-amber-400"],
+                                    ] as const
+                                ).map(([key, label, tone]) => (
+                                    <button
+                                        key={key}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={show === key}
+                                        onClick={() => setShow(key)}
+                                        className={`rounded-full border px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                                            show === key
+                                                ? "border-sky-500 bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
+                                                : `border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800 ${tone}`
+                                        }`}
+                                    >
+                                        {label}
+                                    </button>
+                                ))}
+                            </div>
+                            <div className="relative w-full sm:w-64">
+                                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                                <Input
+                                    placeholder="Find a student"
+                                    aria-label="Find a student"
+                                    value={studentSearch}
+                                    onChange={(e) => setStudentSearch(e.target.value)}
+                                    className="h-9 pl-8.5 pr-8 text-sm"
+                                />
+                                {studentSearch && (
+                                    <button
+                                        type="button"
+                                        aria-label="Clear search"
+                                        onClick={() => setStudentSearch("")}
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                                    >
+                                        <X className="w-3 h-3" />
+                                    </button>
+                                )}
+                            </div>
+                        </div>
                     </div>
 
                     {/* 3C. High-Density Gradebook Table */}
@@ -1051,7 +1072,7 @@ export default function MarksEntryPage() {
                                         #
                                     </TableHead>
                                     <TableHead className="min-w-[200px]">
-                                        Student Candidate
+                                        Student
                                     </TableHead>
                                     <TableHead className="w-36">
                                         Attendance
@@ -1072,22 +1093,22 @@ export default function MarksEntryPage() {
                                         Grace Marks
                                     </TableHead>
                                     <TableHead className="pr-4 min-w-[180px]">
-                                        Teacher Remarks
+                                        Remarks
                                     </TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody striped>
-                                {filteredRoster.length === 0 ? (
+                                {visibleRoster.length === 0 ? (
                                     <TableRow>
                                         <TableCell
                                             colSpan={6 + (schedule.components?.length || 0)}
                                             className="h-28 text-center text-xs text-slate-500"
                                         >
-                                            No students match your search filter.
+                                            No students to show here.
                                         </TableCell>
                                     </TableRow>
                                 ) : (
-                                    filteredRoster.map((s, idx) => {
+                                    visibleRoster.map((s, idx) => {
                                         const m = marks[s.student] || {
                                             marks_obtained: "",
                                             attendance: "present",
@@ -1168,21 +1189,27 @@ export default function MarksEntryPage() {
                                                     schedule.components.map((c) => (
                                                         <TableCell key={c.id} className="py-3 text-center">
                                                             <Input
-                                                                type="number"
+                                                                type="text"
                                                                 inputMode="decimal"
+                                                                autoComplete="off"
+                                                                data-cell={`${c.id}:${idx}`}
+                                                                aria-label={`${c.name} for ${s.full_name}`}
                                                                 disabled={
                                                                     !editable || m.attendance !== "present"
                                                                 }
                                                                 value={m.components?.[c.id] ?? ""}
                                                                 onChange={(e) =>
-                                                                    updateComponent(
-                                                                        s.student,
-                                                                        c.id,
-                                                                        e.target.value
-                                                                    )
+                                                                    typed(s.student, e.target.value, (v) => updateComponent(s.student, c.id, v))
                                                                 }
-                                                                className="h-8.5 w-20 text-center mx-auto text-xs font-bold bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"
-                                                                placeholder="0"
+                                                                onKeyDown={(e) => moveFocus(e, c.id, idx)}
+                                                                onFocus={(e) => e.target.select()}
+                                                                className={`h-9 w-20 text-center mx-auto text-sm font-bold bg-white dark:bg-slate-900 ${
+                                                                    (m.components?.[c.id] ?? "") !== "" &&
+                                                                    (Number(m.components?.[c.id]) > Number(c.max_marks) || Number(m.components?.[c.id]) < 0)
+                                                                        ? "border-rose-500 ring-2 ring-rose-200 dark:ring-rose-900"
+                                                                        : "border-slate-200 dark:border-slate-800"
+                                                                }`}
+                                                                placeholder="–"
                                                             />
                                                         </TableCell>
                                                     ))}
@@ -1191,43 +1218,40 @@ export default function MarksEntryPage() {
                                                 <TableCell className="py-3 text-center">
                                                     <div className="flex items-center justify-center gap-1.5">
                                                         <Input
-                                                            type="number"
+                                                            type="text"
                                                             inputMode="decimal"
-                                                            disabled={
-                                                                !editable ||
-                                                                m.attendance !== "present" ||
-                                                                Boolean(
-                                                                    schedule.components &&
-                                                                        schedule.components.length > 0
-                                                                )
-                                                            }
+                                                            autoComplete="off"
+                                                            data-cell={`total:${idx}`}
+                                                            aria-label={`Marks for ${s.full_name}`}
+                                                            disabled={!editable || m.attendance !== "present" || hasComponents}
                                                             value={m.marks_obtained}
                                                             onChange={(e) =>
-                                                                update(s.student, {
-                                                                    marks_obtained: e.target.value,
-                                                                })
+                                                                typed(s.student, e.target.value, (v) => update(s.student, { marks_obtained: v }))
                                                             }
-                                                            className={`h-8.5 w-20 text-center text-xs font-bold border-slate-200 dark:border-slate-800 ${
-                                                                Boolean(
-                                                                    schedule.components &&
-                                                                        schedule.components.length > 0
-                                                                )
-                                                                    ? "bg-slate-100 dark:bg-slate-800 cursor-not-allowed"
-                                                                    : "bg-white dark:bg-slate-900"
-                                                            }`}
-                                                            placeholder="0"
+                                                            onKeyDown={(e) => moveFocus(e, "total", idx)}
+                                                            onFocus={(e) => e.target.select()}
+                                                            className={`h-9 w-20 text-center text-sm font-bold ${
+                                                                rowProblem(m)
+                                                                    ? "border-rose-500 ring-2 ring-rose-200 dark:ring-rose-900"
+                                                                    : "border-slate-200 dark:border-slate-800"
+                                                            } ${hasComponents ? "bg-slate-100 dark:bg-slate-800 cursor-not-allowed" : "bg-white dark:bg-slate-900"}`}
+                                                            placeholder={m.attendance === "present" ? "–" : "AB"}
                                                         />
-                                                        {isScored && m.attendance === "present" && (
+                                                        {isScored && m.attendance === "present" && !rowProblem(m) && (
                                                             <span
-                                                                className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                                                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
                                                                     isPassed
-                                                                        ? "bg-emerald-500"
-                                                                        : "bg-rose-500"
+                                                                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                                                                        : "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
                                                                 }`}
-                                                                title={isPassed ? "Passing" : "Below passing"}
-                                                            />
+                                                            >
+                                                                {isPassed ? "Pass" : "Below"}
+                                                            </span>
                                                         )}
                                                     </div>
+                                                    {rowProblem(m) && (
+                                                        <p className="mt-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">{rowProblem(m)}</p>
+                                                    )}
                                                 </TableCell>
 
                                                 {/* Grace Marks */}
@@ -1298,19 +1322,22 @@ export default function MarksEntryPage() {
                                 <div className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
                                     <Award className="w-4 h-4 text-indigo-600" />
                                     <span>
-                                        {schedule.subject_name} • Section {schedule.section_name}
+                                        {schedule.subject_name} • {schedule.level_name ? `${schedule.level_name} - ${schedule.section_name}` : `Section ${schedule.section_name}`}
                                     </span>
                                 </div>
                                 <span className="text-slate-300 dark:text-slate-700">|</span>
-                                <div className="flex items-center gap-2">
-                                    <span className="text-indigo-600 font-semibold">
-                                        {stats.graded} of {stats.total} Graded
-                                    </span>
-                                    <span className="text-slate-300 dark:text-slate-700">•</span>
-                                    <span className="text-emerald-600 font-semibold">
-                                        {stats.passed} Passed
-                                    </span>
-                                </div>
+                                <span
+                                    className={`font-semibold ${
+                                        problems > 0 ? "text-rose-600" : changed > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600"
+                                    }`}
+                                    role="status"
+                                >
+                                    {problems > 0
+                                        ? `${problems} ${problems === 1 ? "mark needs" : "marks need"} fixing`
+                                        : changed > 0
+                                          ? `${changed} unsaved ${changed === 1 ? "change" : "changes"}`
+                                          : "All changes saved"}
+                                </span>
                             </div>
 
                             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto justify-end">
@@ -1322,8 +1349,8 @@ export default function MarksEntryPage() {
                                         onChange={(e) => setReason(e.target.value)}
                                         placeholder={
                                             needsReason
-                                                ? "Audit justification required..."
-                                                : "Optional reason for change..."
+                                                ? "Reason for the change (required)"
+                                                : "Reason for the change (optional)"
                                         }
                                         className="h-9 text-xs border-slate-200 dark:border-slate-800"
                                     />
@@ -1331,7 +1358,7 @@ export default function MarksEntryPage() {
 
                                 <Button
                                     onClick={handleSubmit}
-                                    disabled={isPending || (needsReason && !reason.trim())}
+                                    disabled={isPending || (needsReason && !reason.trim()) || problems > 0}
                                     className="bg-indigo-600 hover:bg-indigo-500 text-white gap-2 shrink-0"
                                 >
                                     {isPending ? (
@@ -1339,7 +1366,7 @@ export default function MarksEntryPage() {
                                     ) : (
                                         <Save className="h-4 w-4" />
                                     )}
-                                    <span>Commit Examination Marks</span>
+                                    <span>Save marks</span>
                                 </Button>
                             </div>
                         </div>

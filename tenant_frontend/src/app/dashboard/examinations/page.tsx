@@ -58,6 +58,7 @@ import { ErrorState } from "@/components/feedback/ErrorState";
 import { PageHeader } from "@/components/common/PageLayout";
 import { IncompleteMarksDialog } from "@/components/dashboard/examinations/IncompleteMarksDialog";
 import { readPublishError, type MissingMark } from "@/lib/publishResults";
+import type { Examination, PaperGapWarnings } from "@/types/Examinations";
 import { TableShell } from "@/components/common/table/TableShell";
 import {
     Table,
@@ -67,6 +68,54 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table";
+
+/** "1 Dec 2026" from "2026-12-01"; the raw text if it is not a date. */
+function prettyDate(iso: string) {
+    const d = new Date(`${iso}T00:00:00`);
+    return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** "1–10 Dec 2026", "28 Nov – 3 Dec 2026" or the full dates across years. */
+function dateRange(start: string, end: string) {
+    const a = new Date(`${start}T00:00:00`);
+    const b = new Date(`${end}T00:00:00`);
+    if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return `${start} to ${end}`;
+    if (start === end) return prettyDate(start);
+    if (a.getFullYear() !== b.getFullYear()) return `${prettyDate(start)} – ${prettyDate(end)}`;
+    if (a.getMonth() === b.getMonth()) return `${a.getDate()}–${prettyDate(end)}`;
+    return `${a.toLocaleDateString(undefined, { day: "numeric", month: "short" })} – ${prettyDate(end)}`;
+}
+
+function todayIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Where an examination is in its life: results out, date sheet sent, or still being set up. */
+function examStage(exam: Examination) {
+    if (exam.is_published)
+        return { label: "Results published", className: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" };
+    if (exam.date_sheet_published_at)
+        return { label: "Date sheet announced", className: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300" };
+    return { label: "Being set up", className: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" };
+}
+
+/** Whether an examination is on now, coming up, or over, by the viewer's date. */
+function examTiming(exam: Examination) {
+    const today = todayIso();
+    if (exam.end_date < today) return { label: "Finished", className: "text-slate-400", past: true };
+    if (exam.start_date <= today) return { label: "On now", className: "text-emerald-600 dark:text-emerald-400 font-semibold", past: false };
+    const days = Math.round((new Date(`${exam.start_date}T00:00:00`).getTime() - new Date(`${today}T00:00:00`).getTime()) / 86_400_000);
+    return { label: days === 1 ? "Starts tomorrow" : `Starts in ${days} days`, className: "text-sky-700 dark:text-sky-300", past: false };
+}
+
+/** Ongoing and upcoming examinations first (soonest first), then finished ones (latest first). */
+function orderExams(exams: Examination[]) {
+    const today = todayIso();
+    const live = exams.filter((e) => e.end_date >= today).sort((a, b) => a.start_date.localeCompare(b.start_date));
+    const done = exams.filter((e) => e.end_date < today).sort((a, b) => b.start_date.localeCompare(a.start_date));
+    return [...live, ...done];
+}
 
 export default function ExaminationsPage() {
     const { can, isOwner } = usePermissions();
@@ -238,7 +287,7 @@ export default function ExaminationsPage() {
             <PageHeader
                 icon={<GraduationCap className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
                 title="Examinations & Date Sheets"
-                description="Create examinations, schedule subjects, announce date sheets, and govern result policies."
+                description="Pick an examination, add its papers, announce the date sheet, then publish results."
                 actions={
                     canManage ? (
                         <div className="flex flex-wrap items-center gap-2">
@@ -298,20 +347,8 @@ export default function ExaminationsPage() {
                             }`}
                         >
                             <SlidersHorizontal className="h-4 w-4" />
-                            <span>Governance & Policies</span>
+                            <span>Exam Settings</span>
                         </button>
-                    )}
-                </div>
-
-                {/* Academic Year Badge */}
-                <div className="flex items-center gap-2 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs font-medium text-slate-600 dark:text-slate-300">
-                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                    <span>Academic Year:</span>
-                    <span className="font-bold text-slate-900 dark:text-white">{academicYear || "None"}</span>
-                    {selectedYear?.is_current && (
-                        <span className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 px-1.5 py-px rounded-full font-bold">
-                            Current
-                        </span>
                     )}
                 </div>
             </div>
@@ -321,83 +358,46 @@ export default function ExaminationsPage() {
                 <div className="space-y-6">
                     {/* Step A: Examination Selector Grid */}
                     <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                                Select Examination Event
-                            </span>
-                            <span className="text-xs text-slate-500">
-                                Click any examination to view & manage its timetable
-                            </span>
-                        </div>
-
                         {loadingExams ? (
                             <LoadingState className="py-8" />
                         ) : examsError ? (
                             <ErrorState onRetry={refetchExams} />
                         ) : (
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                                {examinations?.map((exam) => {
+                            <div className="flex gap-2.5 overflow-x-auto pb-2 snap-x">
+                                {orderExams(examinations ?? []).map((exam) => {
                                     const isSelected = selectedExamId === exam.id;
+                                    const stage = examStage(exam);
+                                    const timing = examTiming(exam);
                                     return (
                                         <button
                                             key={exam.id}
                                             type="button"
                                             aria-pressed={isSelected}
                                             onClick={() => setSelectedExamId(exam.id)}
-                                            className={`group text-left p-4 rounded-xl border transition-all cursor-pointer relative flex flex-col justify-between gap-3 shadow-2xs ${
+                                            className={`snap-start shrink-0 w-60 text-left p-3 rounded-xl border-2 transition-all cursor-pointer space-y-1.5 ${
                                                 isSelected
-                                                    ? "border-sky-500 bg-sky-50/50 dark:bg-sky-950/30 text-sky-950 dark:text-sky-100 ring-2 ring-sky-500/30"
-                                                    : "border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700"
+                                                    ? "border-sky-500 bg-sky-50 dark:bg-sky-950/40 shadow-sm"
+                                                    : `border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-sky-300 ${timing.past ? "opacity-75 hover:opacity-100" : ""}`
                                             }`}
                                         >
-                                            <div className="space-y-1">
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <p className="font-bold text-slate-900 dark:text-white text-sm sm:text-base leading-snug">
-                                                        {exam.name}
-                                                    </p>
-                                                    {exam.is_published ? (
-                                                        <Badge
-                                                            variant="outline"
-                                                            className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 text-[10px] font-semibold shrink-0"
-                                                        >
-                                                            Published
-                                                        </Badge>
-                                                    ) : (
-                                                        <Badge
-                                                            variant="outline"
-                                                            className="bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 text-[10px] shrink-0"
-                                                        >
-                                                            Draft
-                                                        </Badge>
-                                                    )}
-                                                </div>
-                                                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                                                    {exam.exam_type_name}
-                                                </p>
+                                            <div className="flex items-start justify-between gap-2">
+                                                <p className="font-bold text-slate-900 dark:text-white text-sm leading-snug line-clamp-2">{exam.name}</p>
+                                                {isSelected && <Check className="h-4 w-4 shrink-0 text-sky-600" />}
                                             </div>
-
-                                            <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs">
-                                                <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-mono text-[11px]">
-                                                    <Clock className="h-3 w-3 text-slate-400" />
-                                                    {exam.start_date} to {exam.end_date}
-                                                </span>
-                                                {isSelected ? (
-                                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-sky-400 bg-sky-100 dark:bg-sky-900/60 px-2 py-0.5 rounded-full">
-                                                        <Check className="h-3 w-3" />
-                                                        Selected
-                                                    </span>
-                                                ) : (
-                                                    <span className="text-[11px] font-semibold text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition">
-                                                        View Schedule &rarr;
-                                                    </span>
-                                                )}
+                                            <p className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                                                <Clock className="h-3 w-3" />
+                                                {dateRange(exam.start_date, exam.end_date)}
+                                            </p>
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${stage.className}`}>{stage.label}</span>
+                                                <span className={`text-[11px] font-medium ${timing.className}`}>{timing.label}</span>
                                             </div>
                                         </button>
                                     );
                                 })}
 
                                 {examinations?.length === 0 && (
-                                    <div className="col-span-full">
+                                    <div className="w-full">
                                         <EmptyState
                                             title={`No examinations created for ${academicYear} yet.`}
                                             description="Click '+ New Examination' above to create your first examination event."
@@ -422,15 +422,15 @@ export default function ExaminationsPage() {
                                         <Badge variant="outline" className="text-[11px]">
                                             {selectedExam.exam_type_name}
                                         </Badge>
-                                        {selectedExam.is_published ? (
-                                            <Badge className="bg-emerald-600 text-white text-[10px]">Results Published</Badge>
-                                        ) : (
-                                            <Badge variant="outline" className="text-amber-600 border-amber-300 text-[10px]">In Progress</Badge>
-                                        )}
+                                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${examStage(selectedExam).className}`}>
+                                            {examStage(selectedExam).label}
+                                        </span>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-slate-500 dark:text-slate-400">
-                                        <span>
-                                            Date span: <strong className="text-slate-700 dark:text-slate-200 font-mono">{selectedExam.start_date}</strong> to <strong className="text-slate-700 dark:text-slate-200 font-mono">{selectedExam.end_date}</strong>
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <Calendar className="h-3.5 w-3.5" />
+                                            <strong className="text-slate-700 dark:text-slate-200">{dateRange(selectedExam.start_date, selectedExam.end_date)}</strong>
+                                            <span className={examTiming(selectedExam).className}>· {examTiming(selectedExam).label}</span>
                                         </span>
                                         {selectedExam.date_sheet_published_at ? (
                                             <>
@@ -500,7 +500,13 @@ export default function ExaminationsPage() {
                                             size="sm"
                                             onClick={() => publishResults(selectedExam)}
                                             disabled={isPublishing}
-                                            className="gap-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                                            variant={examTiming(selectedExam).past ? "default" : "ghost"}
+                                            title={examTiming(selectedExam).past ? undefined : "The examination is not over yet. Publish once all marks are in."}
+                                            className={`gap-1.5 text-xs font-semibold cursor-pointer ${
+                                                examTiming(selectedExam).past
+                                                    ? "bg-emerald-600 hover:bg-emerald-500 text-white"
+                                                    : "text-slate-500 hover:text-emerald-700 dark:text-slate-400"
+                                            }`}
                                         >
                                             {isPublishing ? (
                                                 <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
@@ -518,6 +524,64 @@ export default function ExaminationsPage() {
                                     )}
                                 </div>
                             </div>
+
+                            {/* Where this examination stands */}
+                            <ol className="grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label="Examination progress">
+                                {[
+                                    {
+                                        done: (schedules?.length ?? 0) > 0,
+                                        title: "Add the papers",
+                                        detail: (schedules?.length ?? 0) > 0
+                                            ? `${schedules?.length} ${(schedules?.length ?? 0) === 1 ? "paper" : "papers"} scheduled`
+                                            : "Use “Add Schedule” for each subject and class",
+                                    },
+                                    {
+                                        done: !!selectedExam.date_sheet_published_at,
+                                        title: "Announce the date sheet",
+                                        detail: selectedExam.date_sheet_published_at
+                                            ? `Sent on ${prettyDate(selectedExam.date_sheet_published_at.slice(0, 10))}`
+                                            : "Parents and students get the timetable",
+                                    },
+                                    {
+                                        done: selectedExam.is_published,
+                                        title: "Publish the results",
+                                        detail: selectedExam.is_published ? "Report cards are visible" : "After all marks are entered",
+                                    },
+                                ].map((step, i, all) => {
+                                    const current = !step.done && all.slice(0, i).every((s) => s.done);
+                                    return (
+                                        <li
+                                            key={step.title}
+                                            className={`flex items-start gap-2.5 rounded-xl border p-3 ${
+                                                step.done
+                                                    ? "border-emerald-200 bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/20"
+                                                    : current
+                                                      ? "border-sky-300 bg-sky-50 dark:border-sky-800 dark:bg-sky-950/30"
+                                                      : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                                            }`}
+                                        >
+                                            {step.done ? (
+                                                <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+                                            ) : (
+                                                <span
+                                                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                                                        current ? "bg-sky-600 text-white" : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"
+                                                    }`}
+                                                >
+                                                    {i + 1}
+                                                </span>
+                                            )}
+                                            <div className="min-w-0">
+                                                <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                                                    {step.title}
+                                                    {current && <span className="ml-1.5 text-[10px] font-bold uppercase text-sky-600">Next</span>}
+                                                </p>
+                                                <p className="text-xs text-slate-500 dark:text-slate-400">{step.detail}</p>
+                                            </div>
+                                        </li>
+                                    );
+                                })}
+                            </ol>
 
                             {/* Schedule Table */}
                             {loadingSchedules ? (
@@ -815,6 +879,43 @@ export default function ExaminationsPage() {
                                         pending={updateSettings.isPending}
                                         onSave={(fee) => updateSettings.mutate({ recheck_fee: fee })}
                                     />
+                                </div>
+
+                                {/* Rule 5: Minimum gap between papers of one section */}
+                                <div className="pt-4">
+                                    <PaperGapSetting
+                                        enabled={!!examSettings.data.min_paper_gap_enabled}
+                                        minutes={examSettings.data.min_paper_gap_minutes ?? 30}
+                                        pending={updateSettings.isPending}
+                                        onSave={(change, onWarnings) =>
+                                            updateSettings.mutate(change, {
+                                                onSuccess: (saved) => onWarnings(saved.paper_gap_warnings ?? null),
+                                            })
+                                        }
+                                    />
+                                </div>
+
+                                {/* Rule 6: Answer-script handover, room to Exam Cell */}
+                                <div className="pt-4">
+                                    <label className="flex items-start gap-3 cursor-pointer select-none">
+                                        <input
+                                            type="checkbox"
+                                            className="mt-1 rounded border-slate-300 text-sky-600 focus:ring-sky-500 h-4 w-4"
+                                            checked={!!examSettings.data.script_handover_enabled}
+                                            disabled={updateSettings.isPending}
+                                            onChange={(e) => updateSettings.mutate({ script_handover_enabled: e.target.checked })}
+                                        />
+                                        <div className="space-y-0.5">
+                                            <span className="font-semibold text-slate-900 dark:text-white text-sm">
+                                                Answer-Script Handover to the Exam Cell
+                                            </span>
+                                            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                                When on, invigilators count each room&apos;s answer scripts paper by paper and hand them to the
+                                                Exam Cell, where someone else receives them, with a custody record. Off by default. It cannot be
+                                                switched off while a batch is on its way; switching it off keeps every record.
+                                            </p>
+                                        </div>
+                                    </label>
                                 </div>
                             </div>
                         ) : (
@@ -1239,6 +1340,94 @@ function RecheckFeeSetting({
                 Amount charged to a family to submit a mark recheck request. Enter <strong>0</strong> for free rechecks.
                 If marks are revised upon recheck, the fee becomes refundable.
             </p>
+        </div>
+    );
+}
+
+function PaperGapSetting({
+    enabled,
+    minutes,
+    pending,
+    onSave,
+}: {
+    enabled: boolean;
+    minutes: number;
+    pending: boolean;
+    onSave: (
+        change: { min_paper_gap_enabled?: boolean; min_paper_gap_minutes?: number },
+        onWarnings: (warnings: PaperGapWarnings | null) => void,
+    ) => void;
+}) {
+    const [value, setValue] = useState(String(minutes));
+    const [warnings, setWarnings] = useState<PaperGapWarnings | null>(null);
+    const parsed = Number(value);
+    const valid = value !== "" && Number.isInteger(parsed) && parsed >= 5 && parsed <= 240;
+    return (
+        <div className="space-y-2">
+            <label className="flex items-start gap-3 cursor-pointer select-none">
+                <input
+                    type="checkbox"
+                    className="mt-1 rounded border-slate-300 text-sky-600 focus:ring-sky-500 h-4 w-4"
+                    checked={enabled}
+                    disabled={pending}
+                    onChange={(e) => onSave({ min_paper_gap_enabled: e.target.checked }, setWarnings)}
+                />
+                <div className="space-y-0.5">
+                    <span className="font-semibold text-slate-900 dark:text-white text-sm">
+                        Minimum Gap Between Papers of the Same Section
+                    </span>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                        When on, two papers of one section on the same day must be at least this many minutes apart, from
+                        the end of the earlier paper to the start of the later one. Off by default. The regular timetable
+                        is not checked.
+                    </p>
+                </div>
+            </label>
+            <div className="flex items-center gap-2 pl-7">
+                <input
+                    type="number"
+                    min={5}
+                    max={240}
+                    step={1}
+                    value={value}
+                    aria-label="Minimum gap in minutes"
+                    onChange={(e) => setValue(e.target.value)}
+                    className="h-10 w-28 rounded-lg border border-slate-200 bg-white px-3 text-xs dark:border-slate-800 dark:bg-slate-950 font-medium"
+                />
+                <span className="text-xs text-slate-500 dark:text-slate-400">minutes</span>
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={pending || !valid || parsed === minutes}
+                    onClick={() => onSave({ min_paper_gap_minutes: parsed }, setWarnings)}
+                    className="h-10 px-4 cursor-pointer"
+                >
+                    Save Gap
+                </Button>
+            </div>
+            {!valid && value !== "" && (
+                <p className="pl-7 text-xs text-red-600 dark:text-red-400">Enter a whole number of minutes from 5 to 240.</p>
+            )}
+            {warnings && warnings.count > 0 && (
+                <div role="status" className="ml-7 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                    <p className="font-semibold">
+                        {warnings.count} pair(s) of papers already scheduled are closer than the gap. They are not changed;
+                        the gap applies when one of them is moved or a new paper is added.
+                    </p>
+                    <ul className="mt-2 space-y-1">
+                        {warnings.pairs.map((p) => (
+                            <li key={`${p.earlier.id}-${p.later.id}`}>
+                                {p.section}, {p.date}: {p.earlier.subject} ({p.earlier.examination}) ends {p.earlier.end_time},{" "}
+                                {p.later.subject} ({p.later.examination}) starts {p.later.start_time}
+                            </li>
+                        ))}
+                    </ul>
+                    {warnings.count > warnings.pairs.length && (
+                        <p className="mt-1">and {warnings.count - warnings.pairs.length} more.</p>
+                    )}
+                </div>
+            )}
         </div>
     );
 }

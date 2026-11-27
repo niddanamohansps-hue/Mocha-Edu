@@ -23,6 +23,8 @@ import { usePermissions } from "@/providers/PermissionProvider";
 import { useInstitutionProfile } from "@/hooks/useProfile";
 import { useFavorites, FavoriteItem } from "@/hooks/useFavorites";
 import { useLogout } from "@/hooks/useAuth";
+import { useHandoverStatus } from "@/hooks/useScriptHandover";
+import { useEvaluationStatus } from "@/hooks/useEvaluation";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 
 interface SidebarProps {
@@ -81,7 +83,20 @@ export function Sidebar({
     const { can } = usePermissions();
     const { mutate: logout } = useLogout();
 
-    const menuItems = useMemo(() => getMenuItems(user, can), [user, can]);
+    // Asked only of people who could use the Script Inbox at all.
+    const handoverStaff = can("receive_exam_scripts") || can("manage_script_handover") || can("view_script_handover");
+    const handover = useHandoverStatus(handoverStaff).data;
+    const scriptHandover = handoverStaff && !!handover && (handover.enabled || handover.has_history);
+    // Evaluation (C2): asked of staff, who may be assigned papers, and of anyone who may assign or view.
+    const evaluationAsked = user?.active_role === "staff" || user?.active_role === "instructor" || can("assign_evaluators")
+        || handoverStaff;
+    const evaluationStatus = useEvaluationStatus(evaluationAsked).data;
+    const evaluators = !!evaluationStatus?.enabled && evaluationStatus.can_view;
+    const myEvaluation = !!evaluationStatus && evaluationStatus.assigned_to_me > 0;
+    const menuItems = useMemo(
+        () => getMenuItems(user, can, { scriptHandover, evaluators, myEvaluation }),
+        [user, can, scriptHandover, evaluators, myEvaluation],
+    );
     const flatItems = useMemo(() => flattenNavItems(menuItems), [menuItems]);
 
     // Single-expanded accordion: only ONE module open at any time

@@ -105,7 +105,7 @@ export const useUpdateExaminationSettings = () => {
     const queryClient = useQueryClient();
     return useMutation({
         // A bare true/false changes two-person publishing (as before); an object changes the settings it names.
-        mutationFn: async (change: boolean | Partial<Pick<ExaminationSettings, "require_separate_publisher" | "show_rank_to_families" | "report_card_style" | "recheck_fee" | "require_marks_approval">> & { reason?: string }) =>
+        mutationFn: async (change: boolean | Partial<Pick<ExaminationSettings, "require_separate_publisher" | "show_rank_to_families" | "report_card_style" | "recheck_fee" | "require_marks_approval" | "min_paper_gap_enabled" | "min_paper_gap_minutes" | "script_handover_enabled">> & { reason?: string }) =>
             (await axiosInstance.patch(
                 "/examinations/settings/",
                 typeof change === "boolean" ? { require_separate_publisher: change } : change,
@@ -138,12 +138,30 @@ export const usePublishExamination = () => {
         mutationFn: async (input: string | { id: string; incompleteReason?: string }) => {
             const { id, incompleteReason } = typeof input === "string" ? { id: input, incompleteReason: undefined } : input;
             const response = await axiosInstance.post(`/examinations/examinations/${id}/publish/`, publishBody(incompleteReason));
-            return response.data as Examination;
+            return response.data as Examination & {
+                script_handover?: {
+                    has_warnings: boolean;
+                    outstanding_batches: number;
+                    open_discrepancies: number;
+                    papers_not_fully_issued?: number;
+                    issues_awaiting_acknowledgment?: number;
+                };
+            };
         },
-        onSuccess: (_data, input) => {
+        onSuccess: (data, input) => {
             queryClient.invalidateQueries({ queryKey: ["examinations"] });
             const withReason = typeof input !== "string" && !!input.incompleteReason;
             toast.success(withReason ? "Results published. The missing marks and your reason are in the audit log." : "Examination published");
+            // Published regardless (BD10); the Exam Cell still has answer scripts to account for.
+            const scripts = data.script_handover;
+            if (scripts?.has_warnings) {
+                toast.warning(
+                    `Answer scripts: ${scripts.outstanding_batches} room batch(es) not yet received and ${scripts.open_discrepancies} open discrepancy record(s).` +
+                        (scripts.papers_not_fully_issued || scripts.issues_awaiting_acknowledgment
+                            ? ` ${scripts.papers_not_fully_issued ?? 0} paper(s) not fully issued to evaluators; ${scripts.issues_awaiting_acknowledgment ?? 0} issue(s) awaiting the evaluator's acknowledgment.`
+                            : ""),
+                );
+            }
         },
         onError: (error: unknown) => {
             const failure = readPublishError(error);
