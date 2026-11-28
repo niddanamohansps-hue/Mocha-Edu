@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Printer } from "lucide-react";
+import { ArrowLeft, Printer, Award } from "lucide-react";
 import {
     downloadPdf,
     useCancelCertificate,
@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { ErrorState } from "@/components/feedback/ErrorState";
+import { PageHeader } from "@/components/common/PageLayout";
 
 type Mode = "cancel" | "reissue" | null;
 
@@ -91,56 +92,59 @@ export default function CertificateDetailPage() {
                 <ErrorState message="Failed to load the certificate." onRetry={refetch} />
             ) : (
                 <>
-                    <div className="space-y-3">
-                        <div className="flex flex-wrap items-center gap-3">
-                            <h1 className="text-2xl font-bold text-slate-900 dark:text-white break-words">{data.holder_name}</h1>
-                            <CertificateStatusBadge status={data.status} />
-                        </div>
-                        <p className="text-sm text-slate-500">
-                            {data.certificate_type_label} - {data.certificate_number}
+                    <PageHeader
+                        title={
+                            <span className="flex flex-wrap items-center gap-3">
+                                <span className="break-words">{data.holder_name}</span>
+                                <CertificateStatusBadge status={data.status} />
+                            </span>
+                        }
+                        description={`${data.certificate_type_label} · ${data.certificate_number}`}
+                        icon={<Award className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                        actions={
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Button
+                                    size="sm"
+                                    onClick={() => setIsPrintOpen(true)}
+                                    className="bg-sky-600 hover:bg-sky-500 text-white rounded-lg h-9 font-semibold text-xs gap-1.5 shadow-xs"
+                                >
+                                    <Printer className="h-3.5 w-3.5" />
+                                    <span>Print Certificate</span>
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={busyPdf}
+                                    onClick={async () => {
+                                        setBusyPdf(true);
+                                        await downloadPdf(`/certificates/${id}/pdf/`, `${data.certificate_number}.pdf`);
+                                        setBusyPdf(false);
+                                    }}
+                                    className="rounded-lg h-9 font-semibold text-xs gap-1.5 border-slate-200 dark:border-slate-800"
+                                >
+                                    {busyPdf ? "Preparing..." : "Download PDF"}
+                                </Button>
+                                {canCancel && data.status === "issued" && (
+                                    <Button variant="outline" size="sm" onClick={() => setMode("cancel")} className="rounded-lg h-9 font-semibold text-xs">
+                                        Cancel certificate
+                                    </Button>
+                                )}
+                                {canCancel && data.status !== "superseded" && !data.superseded_by_number && (
+                                    <Button variant="outline" size="sm" onClick={() => setMode("reissue")} className="rounded-lg h-9 font-semibold text-xs">
+                                        Reissue
+                                    </Button>
+                                )}
+                            </div>
+                        }
+                    />
+                    {data.status !== "issued" && (
+                        <p role="status" className="text-sm text-amber-700 dark:text-amber-400">
+                            {data.status === "cancelled"
+                                ? `Cancelled: ${data.cancellation_reason}`
+                                : `Replaced by ${data.superseded_by_number}.`}
+                            {data.status === "cancelled" && data.superseded_by_number ? ` Replaced by ${data.superseded_by_number}.` : ""}
                         </p>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Button
-                                size="sm"
-                                onClick={() => setIsPrintOpen(true)}
-                                className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg h-9 font-semibold text-xs gap-1.5 shadow-xs"
-                            >
-                                <Printer className="h-3.5 w-3.5" />
-                                <span>Print Certificate</span>
-                            </Button>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={busyPdf}
-                                onClick={async () => {
-                                    setBusyPdf(true);
-                                    await downloadPdf(`/certificates/${id}/pdf/`, `${data.certificate_number}.pdf`);
-                                    setBusyPdf(false);
-                                }}
-                                className="rounded-lg h-9 font-semibold text-xs gap-1.5 border-slate-200 dark:border-slate-800"
-                            >
-                                {busyPdf ? "Preparing..." : "Download PDF"}
-                            </Button>
-                            {canCancel && data.status === "issued" && (
-                                <Button variant="outline" size="sm" onClick={() => setMode("cancel")} className="rounded-lg h-9 font-semibold text-xs">
-                                    Cancel certificate
-                                </Button>
-                            )}
-                            {canCancel && data.status !== "superseded" && !data.superseded_by_number && (
-                                <Button variant="outline" size="sm" onClick={() => setMode("reissue")} className="rounded-lg h-9 font-semibold text-xs">
-                                    Reissue
-                                </Button>
-                            )}
-                        </div>
-                        {data.status !== "issued" && (
-                            <p role="status" className="text-sm text-amber-700 dark:text-amber-400">
-                                {data.status === "cancelled"
-                                    ? `Cancelled: ${data.cancellation_reason}`
-                                    : `Replaced by ${data.superseded_by_number}.`}
-                                {data.status === "cancelled" && data.superseded_by_number ? ` Replaced by ${data.superseded_by_number}.` : ""}
-                            </p>
-                        )}
-                    </div>
+                    )}
 
                     <dl className="rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:border-slate-800 px-5">
                         <Row label="Issue date" value={new Date(data.issue_date).toLocaleDateString()} />

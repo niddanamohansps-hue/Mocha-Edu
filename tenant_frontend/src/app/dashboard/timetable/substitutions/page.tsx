@@ -43,6 +43,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -108,24 +109,18 @@ function SubstitutionsPageContent() {
     return (
         <div className="space-y-7 max-w-7xl mx-auto pb-24 animate-in fade-in duration-500">
             {/* 1. Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <div className="flex items-center gap-2 mb-1">
-                        <Link
-                            href="/dashboard/timetable"
-                            className="text-xs text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1 font-semibold"
-                        >
-                            <ArrowLeft className="w-3.5 h-3.5" /> Back to Master Timetable
-                        </Link>
-                    </div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <UserCheck className="h-7 w-7 text-sky-600 dark:text-sky-400" />
-                        <span>Teacher Substitution Desk</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Assign proxy faculty, manage temporary teacher replacements, and track coverage logs
-                    </p>
-                </div>
+            <div>
+                <Link
+                    href="/dashboard/timetable"
+                    className="text-xs text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 font-semibold mb-2"
+                >
+                    <ArrowLeft className="w-3.5 h-3.5" /> Back to Master Timetable
+                </Link>
+                <PageHeader
+                    title="Teacher Substitution Desk"
+                    subtitle="Assign proxy faculty, manage temporary teacher replacements, and track coverage logs"
+                    icon={<UserCheck className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                />
             </div>
 
             {/* 2. Create Substitution Card */}

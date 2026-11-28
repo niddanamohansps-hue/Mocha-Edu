@@ -25,6 +25,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import { Pagination } from "@/components/ui/pagination";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { LoadingState } from "@/components/feedback/LoadingState";
@@ -67,28 +68,23 @@ function SalariesPageContent() {
     return (
         <div className="space-y-6 pb-12 animate-in fade-in duration-300">
             {/* 1. Executive Header */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <Coins className="w-7 h-7 text-sky-600 dark:text-sky-400" />
-                        <span>Staff Salary Profiles & Structures</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Active employee basic monthly compensation, recurring allowances, statutory deductions, and net CTC breakdown
-                    </p>
-                </div>
-
-                {can("manage_salary_structures") && (
-                    <Button
-                        onClick={() => setSetting(true)}
-                        size="sm"
-                        className="gap-1.5 shrink-0"
-                    >
-                        <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                        <span>Set Staff Salary</span>
-                    </Button>
-                )}
-            </div>
+            <PageHeader
+                title="Staff Salary Profiles & Structures"
+                subtitle="Active employee basic monthly compensation, recurring allowances, statutory deductions, and net CTC breakdown"
+                icon={<Coins className="w-6 h-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    can("manage_salary_structures") ? (
+                        <Button
+                            onClick={() => setSetting(true)}
+                            size="sm"
+                            className="gap-1.5 shrink-0"
+                        >
+                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                            <span>Set Staff Salary</span>
+                        </Button>
+                    ) : undefined
+                }
+            />
 
             {/* 2. Executive 3-Card Operational Pulse Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">

@@ -60,6 +60,7 @@ import {
     TableCellAction,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import { formatIndianCurrency, CURRENCY } from "@/lib/currency";
 import { toast } from "sonner";
@@ -293,30 +294,24 @@ function CollectPaymentContent() {
     return (
         <div className="space-y-4">
             {/* 1. Header Banner */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
-                <div>
-                    <div className="flex items-center gap-2.5">
-                        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                            Fee Collection Desk
-                        </h1>
+            <PageHeader
+                title="Fee Collection Desk"
+                subtitle="Search student enrollment, review outstanding fee balances, record collections, and issue official receipts."
+                icon={<ReceiptIcon className="h-6 w-6 text-sky-600" />}
+                action={
+                    <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
                         <Badge
                             variant="secondary"
                             className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300/80 font-semibold text-xs px-2 py-0.5"
                         >
                             Cashier Operations
                         </Badge>
+                        <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-xs py-1">
+                            Academic Year: {academicYear}
+                        </Badge>
                     </div>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                        Search student enrollment, review outstanding fee balances, record collections, and issue official receipts.
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-                    <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-xs py-1">
-                        Academic Year: {academicYear}
-                    </Badge>
-                </div>
-            </div>
+                }
+            />
 
             {/* 2. Interactive Student Search & Selection Bar */}
             <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-2xs space-y-3">

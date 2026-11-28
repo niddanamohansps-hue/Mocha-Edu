@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import Unauthorized from "@/components/Unauthorized";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { ResponsiveList } from "@/components/common/ResponsiveList";
+import { PageHeader } from "@/components/common/PageLayout";
 import { PaymentReviewModal } from "@/components/dashboard/fees/PaymentReviewModal";
 import { ReceiptModal } from "@/components/dashboard/fees/ReceiptModal";
 import { OnlineOrdersTable } from "@/components/dashboard/fees/OnlineOrdersTable";
@@ -91,24 +92,23 @@ export default function MyFeesPage() {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">My Fees</h1>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        View outstanding balance, itemized fees breakdown, and pay securely online.
-                    </p>
-                </div>
-                {canPay && eligibleFees.length > 0 && (
-                    <Button
-                        onClick={() => setIsReviewModalOpen(true)}
-                        disabled={selectedFeeIds.length === 0}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-2 self-start sm:self-auto shadow-sm"
-                    >
-                        <CreditCard className="h-4 w-4" />
-                        Pay Selected ({selectedFeeIds.length}) — {CURRENCY} {selectedTotal.toFixed(2)}
-                    </Button>
-                )}
-            </div>
+            <PageHeader
+                title="My Student Fees"
+                description="View outstanding balance, itemized fee breakdown, and pay securely online."
+                icon={<CreditCard className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    canPay && eligibleFees.length > 0 ? (
+                        <Button
+                            onClick={() => setIsReviewModalOpen(true)}
+                            disabled={selectedFeeIds.length === 0}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-2 shadow-xs"
+                        >
+                            <CreditCard className="h-4 w-4" />
+                            Pay Selected ({selectedFeeIds.length}) — {CURRENCY} {selectedTotal.toFixed(2)}
+                        </Button>
+                    ) : undefined
+                }
+            />
 
             {!studentId ? (
                 <div className="p-8 text-center bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-500">

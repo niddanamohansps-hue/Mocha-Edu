@@ -39,7 +39,8 @@ import {
 import { useStaffMembers } from "@/hooks/useStaff";
 import { useAcademicYears, useAcademicLevels, useSections } from "@/hooks/useAcademics";
 import { usePermissions } from "@/providers/PermissionProvider";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, StatCard } from "@/components/ui/card";
+import { PageHeader } from "@/components/common/PageLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -200,74 +201,62 @@ export default function PTMAdminPage() {
     return (
         <div className="space-y-6 max-w-7xl mx-auto pb-16">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <CalendarCheck className="h-7 w-7 text-indigo-600 dark:text-indigo-400" />
-                        Parent-Teacher Meetings (PTM)
-                    </h1>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Schedule school-wide or class PTM sessions, auto-generate teacher slots, and monitor meeting rosters.
-                    </p>
-                </div>
-
-                {canManagePTM && (
-                    <Button
-                        onClick={() => setIsCreateModalOpen(true)}
-                        className="bg-indigo-600 hover:bg-indigo-700 text-white gap-2 shadow-sm"
-                    >
-                        <Plus className="h-4 w-4" />
-                        Create PTM Session
-                    </Button>
-                )}
-            </div>
+            <PageHeader
+                title="Parent-Teacher Meetings (PTM)"
+                subtitle="Schedule school-wide or class PTM sessions, auto-generate teacher slots, and monitor meeting rosters."
+                icon={<CalendarCheck className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    canManagePTM ? (
+                        <Button
+                            onClick={() => setIsCreateModalOpen(true)}
+                            size="sm"
+                            className="gap-2"
+                        >
+                            <Plus className="h-4 w-4" />
+                            <span>Create PTM Session</span>
+                        </Button>
+                    ) : undefined
+                }
+            />
 
             {/* Metrics Overview Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <Card className="border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
-                    <CardContent className="p-4 space-y-1">
-                        <p className="text-xs text-slate-500 font-medium uppercase tracking-wider">Active PTM Events</p>
-                        <p className="text-2xl font-black text-slate-900 dark:text-white">{activeSessions}</p>
-                        <p className="text-[11px] text-slate-400">{totalSessions} total events scheduled</p>
-                    </CardContent>
-                </Card>
+                <StatCard
+                    title="Active PTM Events"
+                    value={activeSessions}
+                    subtitle={`${totalSessions} total events scheduled`}
+                    icon={<Calendar className="h-4 w-4" />}
+                />
 
-                <Card className="border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
-                    <CardContent className="p-4 space-y-1">
-                        <p className="text-xs text-slate-500 font-medium uppercase tracking-wider">Generated Time Slots</p>
-                        <p className="text-2xl font-black text-indigo-600 dark:text-indigo-400">{totalSlotsCount}</p>
-                        <p className="text-[11px] text-slate-400">Discrete 1-on-1 meeting slots</p>
-                    </CardContent>
-                </Card>
+                <StatCard
+                    title="Generated Time Slots"
+                    value={totalSlotsCount}
+                    subtitle="Discrete 1-on-1 meeting slots"
+                    icon={<Clock className="h-4 w-4 text-sky-500" />}
+                />
 
-                <Card className="border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
-                    <CardContent className="p-4 space-y-1">
-                        <p className="text-xs text-slate-500 font-medium uppercase tracking-wider">Parent Bookings</p>
-                        <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400">{totalBookedCount}</p>
-                        <p className="text-[11px] text-slate-400">
-                            {totalSlotsCount > 0 ? `${Math.round((totalBookedCount / totalSlotsCount) * 100)}% slot booking rate` : "Awaiting bookings"}
-                        </p>
-                    </CardContent>
-                </Card>
+                <StatCard
+                    title="Parent Bookings"
+                    value={totalBookedCount}
+                    subtitle={totalSlotsCount > 0 ? `${Math.round((totalBookedCount / totalSlotsCount) * 100)}% slot booking rate` : "Awaiting bookings"}
+                    icon={<CheckCircle2 className="h-4 w-4 text-emerald-500" />}
+                />
 
-                <Card className="border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
-                    <CardContent className="p-4 space-y-1">
-                        <p className="text-xs text-slate-500 font-medium uppercase tracking-wider">Available Capacity</p>
-                        <p className="text-2xl font-black text-amber-600 dark:text-amber-400">
-                            {Math.max(0, totalSlotsCount - totalBookedCount)}
-                        </p>
-                        <p className="text-[11px] text-slate-400">Open slots ready for parents</p>
-                    </CardContent>
-                </Card>
+                <StatCard
+                    title="Available Capacity"
+                    value={Math.max(0, totalSlotsCount - totalBookedCount)}
+                    subtitle="Open slots ready for parents"
+                    icon={<Users className="h-4 w-4 text-amber-500" />}
+                />
             </div>
 
             {/* Navigation Tabs */}
             <div className="flex border-b border-slate-200 dark:border-slate-800 gap-6 text-sm font-semibold">
                 <button
                     onClick={() => setActiveTab("sessions")}
-                    className={`pb-3 relative transition ${
+                    className={`pb-3 relative transition cursor-pointer ${
                         activeTab === "sessions"
-                            ? "text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400"
+                            ? "text-sky-600 dark:text-sky-400 border-b-2 border-sky-600 dark:border-sky-400"
                             : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
                     }`}
                 >

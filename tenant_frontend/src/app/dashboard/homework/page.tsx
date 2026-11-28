@@ -9,6 +9,7 @@ import { Pager, FormDialog, Field, SELECT_CLASS } from "@/components/dashboard/i
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { EmptyState } from "@/components/feedback/EmptyState";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import ChildSwitcher from "@/components/parent-portal/ChildSwitcher";
 import { useLinkedChildren } from "@/hooks/useParentPortal";
@@ -290,15 +291,11 @@ export default function HomeworkPage() {
 
     return (
         <div className="space-y-6 max-w-5xl">
-            <div className="flex items-center gap-3">
-                <BookOpen className="h-6 w-6 text-sky-600" />
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Homework</h1>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">
-                        {staff ? "Set homework for your classes and see who has done it." : "Homework to do, and what is already done."}
-                    </p>
-                </div>
-            </div>
+            <PageHeader
+                title="Homework & Class Tasks"
+                subtitle={staff ? "Set homework for your classes and see who has done it." : "Homework to do, and what is already done."}
+                icon={<BookOpen className="h-6 w-6 text-sky-600" />}
+            />
             {staff && !isParent && !isStudent
                 ? <StaffView canSet={isOwner || can("manage_homework")} canOverview={isOwner || can("view_homework")} />
                 : <Diary isParent={isParent} />}

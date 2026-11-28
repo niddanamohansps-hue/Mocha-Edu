@@ -34,7 +34,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
+import { PageHeader } from "@/components/common/PageLayout";
 import { useCalendarEvents, useUpcomingEvents } from "@/hooks/useCalendarEvents";
 import { useAcademicYear } from "@/providers/AcademicYearProvider";
 import { usePermissions } from "@/providers/PermissionProvider";
@@ -184,13 +185,10 @@ export default function AcademicCalendarPage() {
     return (
         <div className="space-y-6 pb-12">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                        <CalendarIcon className="h-6 w-6 text-sky-600" />
-                        Academic Calendar & Holidays
-                    </h1>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            <PageHeader
+                title="Academic Calendar & Holidays"
+                subtitle={
+                    <span>
                         Track school terms, holidays, examinations, closures, and institutional events.
                         {selectedYear && (
                             <span className="ml-2 inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300">
@@ -198,11 +196,11 @@ export default function AcademicCalendarPage() {
                                 {selectedYear.name}
                             </span>
                         )}
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                    {canManage && (
+                    </span>
+                }
+                icon={<CalendarIcon className="h-6 w-6 text-sky-600" />}
+                action={
+                    canManage ? (
                         <Button
                             onClick={() => {
                                 setEditingEvent(null);
@@ -213,57 +211,34 @@ export default function AcademicCalendarPage() {
                         >
                             <Plus className="h-4 w-4 mr-1.5" /> Add Event
                         </Button>
-                    )}
-                </div>
-            </div>
+                    ) : undefined
+                }
+            />
 
             {/* Quick Stats / Overview */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <Card className="shadow-sm">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-xs uppercase tracking-wider font-semibold text-slate-500">
-                            Current Month
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                            {format(currentDate, "MMMM yyyy")}
-                        </div>
-                        <p className="text-xs text-slate-500 mt-1">
-                            {events.length} event{events.length === 1 ? "" : "s"} scheduled
-                        </p>
-                    </CardContent>
-                </Card>
+                <StatCard
+                    title="Current Month"
+                    value={format(currentDate, "MMMM yyyy")}
+                    subtitle={`${events.length} event${events.length === 1 ? "" : "s"} scheduled`}
+                    icon={<CalendarDays className="h-4 w-4" />}
+                />
 
-                <Card className="shadow-sm">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-xs uppercase tracking-wider font-semibold text-slate-500">
-                            Holidays
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold text-rose-600 dark:text-rose-400">
-                            {events.filter((e) => e.is_holiday).length}
-                        </div>
-                        <p className="text-xs text-slate-500 mt-1">Holidays in visible range</p>
-                    </CardContent>
-                </Card>
+                <StatCard
+                    title="Holidays"
+                    value={events.filter((e) => e.is_holiday).length}
+                    subtitle="Holidays in visible range"
+                    icon={<Sparkles className="h-4 w-4 text-rose-500" />}
+                />
 
-                <Card className="shadow-sm">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-xs uppercase tracking-wider font-semibold text-slate-500">
-                            Examinations
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold text-purple-600 dark:text-purple-400">
-                            {events.filter((e) => e.event_type === "exam").length}
-                        </div>
-                        <p className="text-xs text-slate-500 mt-1">Exam periods scheduled</p>
-                    </CardContent>
-                </Card>
+                <StatCard
+                    title="Examinations"
+                    value={events.filter((e) => e.event_type === "exam").length}
+                    subtitle="Exam periods scheduled"
+                    icon={<Layers className="h-4 w-4 text-purple-500" />}
+                />
 
-                <Card className="shadow-sm">
+                <Card className="shadow-2xs border-slate-200 dark:border-slate-800">
                     <CardHeader className="pb-2">
                         <CardTitle className="text-xs uppercase tracking-wider font-semibold text-slate-500">
                             School Status

@@ -5,6 +5,7 @@ import { useChildReportCard, useChildTranscript, useLinkedChildren } from "@/hoo
 import { usePermissions } from "@/providers/PermissionProvider";
 import { useAcademicYear } from "@/providers/AcademicYearProvider";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import ChildSwitcher from "@/components/parent-portal/ChildSwitcher";
 import { LoadingState } from "@/components/feedback/LoadingState";
@@ -44,36 +45,36 @@ export default function ParentPortalResultsPage() {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Examination Results & Transcripts</h1>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Official report card and academic transcript for your child
-                    </p>
-                </div>
-
-                {selectedChildId && (
-                    <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-                        <Button
-                            variant={viewMode === "report-card" ? "default" : "ghost"}
-                            size="sm"
-                            onClick={() => setViewMode("report-card")}
-                            className="gap-2"
-                        >
-                            <FileText className="h-4 w-4" />
-                            Report Card
-                        </Button>
-                        <Button
-                            variant={viewMode === "transcript" ? "default" : "ghost"}
-                            size="sm"
-                            onClick={() => setViewMode("transcript")}
-                            className="gap-2"
-                        >
-                            <Award className="h-4 w-4" />
-                            Academic Transcript
-                        </Button>
-                    </div>
-                )}
+            <div className="print:hidden">
+                <PageHeader
+                    title="Examination Results & Transcripts"
+                    description="Official report card and academic transcript for your child."
+                    icon={<Award className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                    actions={
+                        selectedChildId ? (
+                            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                                <Button
+                                    variant={viewMode === "report-card" ? "default" : "ghost"}
+                                    size="sm"
+                                    onClick={() => setViewMode("report-card")}
+                                    className="gap-2"
+                                >
+                                    <FileText className="h-4 w-4" />
+                                    Report Card
+                                </Button>
+                                <Button
+                                    variant={viewMode === "transcript" ? "default" : "ghost"}
+                                    size="sm"
+                                    onClick={() => setViewMode("transcript")}
+                                    className="gap-2"
+                                >
+                                    <Award className="h-4 w-4" />
+                                    Academic Transcript
+                                </Button>
+                            </div>
+                        ) : undefined
+                    }
+                />
             </div>
 
             <div className="print:hidden">

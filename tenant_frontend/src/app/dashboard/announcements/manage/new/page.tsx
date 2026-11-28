@@ -2,7 +2,9 @@
 
 import { usePermissions } from "@/providers/PermissionProvider";
 import { AnnouncementForm } from "@/components/dashboard/announcements/AnnouncementForm";
+import { PageHeader } from "@/components/common/PageLayout";
 import { ErrorState } from "@/components/feedback/ErrorState";
+import { Megaphone } from "lucide-react";
 
 export default function NewAnnouncementPage() {
     const { can } = usePermissions();
@@ -11,7 +13,11 @@ export default function NewAnnouncementPage() {
     }
     return (
         <div className="space-y-6">
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">New announcement</h1>
+            <PageHeader
+                title="New Announcement"
+                subtitle="Compose a notice to broadcast to staff, students, or parent communities"
+                icon={<Megaphone className="h-6 w-6 text-sky-600" />}
+            />
             <AnnouncementForm />
         </div>
     );

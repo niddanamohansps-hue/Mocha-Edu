@@ -9,6 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import Unauthorized from "@/components/Unauthorized";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
+import { PageHeader } from "@/components/common/PageLayout";
+import { Users } from "lucide-react";
 import { openResume, useMyInterviews, useSubmitFeedback } from "@/hooks/useRecruitment";
 import { usePermissions } from "@/providers/PermissionProvider";
 import type { Interview } from "@/types/Recruitment";
@@ -25,14 +27,12 @@ function MyInterviewsContent() {
     const others = interviews.filter((i) => !i.can_submit);
 
     return (
-        <div className="max-w-3xl mx-auto space-y-8">
-            <div className="space-y-2">
-                <h1 className="text-3xl font-bold text-slate-900 dark:text-white">My interviews</h1>
-                <p className="text-slate-500 dark:text-slate-400">
-                    Interviews you are a panelist on. Record your own score and comments; other panelists cannot see them until
-                    the interview is complete.
-                </p>
-            </div>
+        <div className="max-w-3xl mx-auto space-y-6">
+            <PageHeader
+                title="My Interviews"
+                subtitle="Interviews you are a panelist on. Record your own score and comments; other panelists cannot see them until the interview is complete."
+                icon={<Users className="h-6 w-6 text-sky-600" />}
+            />
             {isLoading ? (
                 <LoadingState />
             ) : interviews.length === 0 ? (

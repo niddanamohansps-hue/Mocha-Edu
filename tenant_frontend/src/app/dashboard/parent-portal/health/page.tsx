@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { HeartPulse } from "lucide-react";
+import { PageHeader } from "@/components/common/PageLayout";
 import { useLinkedChildren } from "@/hooks/useParentPortal";
 import { usePermissions } from "@/providers/PermissionProvider";
 import Unauthorized from "@/components/Unauthorized";
@@ -19,21 +20,17 @@ export default function ParentHealthPage() {
     const childId = selectedChildId || children?.[0]?.student_id;
 
     return (
-        <div className="space-y-6 p-4 md:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h1 className="flex items-center gap-2 text-2xl font-bold">
-                        <HeartPulse className="h-6 w-6 text-rose-500" /> Health
-                    </h1>
-                    <p className="mt-1 text-sm text-slate-500">
-                        What the school knows about your child&apos;s health, and anything that happened at school. To change it,
-                        contact the school office.
-                    </p>
-                </div>
-                {children && children.length > 1 && (
-                    <ChildSwitcher childOptions={children} selectedId={childId} onChange={setSelectedChildId} />
-                )}
-            </div>
+        <div className="space-y-6">
+            <PageHeader
+                title="Child Health & Care Profile"
+                description="What the school knows about your child's health and medical incidents at school."
+                icon={<HeartPulse className="h-5 w-5 text-rose-500" />}
+                actions={
+                    children && children.length > 1 ? (
+                        <ChildSwitcher childOptions={children} selectedId={childId} onChange={setSelectedChildId} />
+                    ) : undefined
+                }
+            />
             {isLoading ? (
                 <LoadingState />
             ) : childId ? (

@@ -82,7 +82,7 @@ function Content({ canCall }: { canCall: boolean }) {
                                 key={b.value} type="button" onClick={() => reset(setBand)(band === b.value ? "" : b.value)}
                                 className={`shrink-0 min-w-[130px] sm:min-w-0 rounded-xl border p-2.5 sm:p-3 text-left transition-all cursor-pointer ${
                                     band === b.value
-                                        ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/30 ring-2 ring-indigo-500/20"
+                                        ? "border-sky-500 bg-sky-50 dark:bg-sky-950/30 ring-2 ring-sky-500/20"
                                         : "border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50"
                                 }`}
                             >

@@ -50,6 +50,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import { Pagination } from "@/components/ui/pagination";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -131,43 +132,38 @@ export default function CertificatesPage() {
     return (
         <div className="space-y-6 max-w-7xl mx-auto pb-24 animate-in fade-in duration-500">
             {/* 1. Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <FileBadge className="h-7 w-7 text-indigo-600 dark:text-indigo-400" />
-                        <span>Institutional Certificates Registry</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Generate and manage Transfer Certificates (TC), Bonafide, Character, and Staff Experience credentials
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-2.5 shrink-0">
-                    <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="gap-1.5"
-                    >
-                        <Link href="/dashboard/id-cards">
-                            <User className="h-3.5 w-3.5 text-slate-500" />
-                            <span>ID Cards Studio</span>
-                        </Link>
-                    </Button>
-                    {canIssue && (
+            <PageHeader
+                title="Institutional Certificates Registry"
+                subtitle="Generate and manage Transfer Certificates (TC), Bonafide, Character, and Staff Experience credentials"
+                icon={<FileBadge className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    <div className="flex items-center gap-2.5 shrink-0">
                         <Button
                             asChild
+                            variant="outline"
                             size="sm"
-                            className="gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white"
+                            className="gap-1.5"
                         >
-                            <Link href="/dashboard/certificates/new">
-                                <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                                <span>Issue Certificate</span>
+                            <Link href="/dashboard/id-cards">
+                                <User className="h-3.5 w-3.5 text-slate-500" />
+                                <span>ID Cards Studio</span>
                             </Link>
                         </Button>
-                    )}
-                </div>
-            </div>
+                        {canIssue && (
+                            <Button
+                                asChild
+                                size="sm"
+                                className="gap-1.5"
+                            >
+                                <Link href="/dashboard/certificates/new">
+                                    <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                                    <span>Issue Certificate</span>
+                                </Link>
+                            </Button>
+                        )}
+                    </div>
+                }
+            />
 
             {/* 2. Control Bar: Search & Segmentation Filters */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs space-y-3">

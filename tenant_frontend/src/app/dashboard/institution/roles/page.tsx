@@ -25,6 +25,7 @@ import { ConfirmationDialog } from "@/components/feedback/ConfirmationDialog";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import {
     Plus,
     MoreHorizontal,
@@ -72,24 +73,22 @@ export default function RolesPage() {
     return (
         <div className="space-y-6">
             {/* Header Section */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
-                        Roles & Permissions
-                    </h1>
-                    <p className="text-slate-500 dark:text-slate-400 mt-1">Manage access control and user roles for your institution</p>
-                </div>
-
-                <Can I="add_role">
-                    <Button
-                        onClick={() => router.push("/dashboard/institution/roles/new")}
-                        size="xl"
-                    >
-                        <Plus className="h-5 w-5 mr-2" />
-                        Create New Role
-                    </Button>
-                </Can>
-            </div>
+            <PageHeader
+                title="Roles & Permissions"
+                description="Manage access control and user roles for your institution."
+                icon={<ShieldCheck className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    <Can I="add_role">
+                        <Button
+                            onClick={() => router.push("/dashboard/institution/roles/new")}
+                            className="shadow-xs"
+                        >
+                            <Plus className="h-4 w-4 mr-2" />
+                            Create New Role
+                        </Button>
+                    </Can>
+                }
+            />
 
             {/* Controls Section */}
             <Card className="border-none shadow-sm dark:bg-slate-900/50">

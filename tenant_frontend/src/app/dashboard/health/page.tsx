@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Pagination } from "@/components/ui/pagination";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { LoadingState } from "@/components/feedback/LoadingState";
@@ -31,16 +32,12 @@ export default function HealthRecordsPage() {
     if (!can("view_health_records") && !can("manage_health_records")) return <Unauthorized />;
 
     return (
-        <div className="space-y-8 p-4 md:p-6">
-            <div>
-                <h1 className="flex items-center gap-2 text-2xl font-bold">
-                    <HeartPulse className="h-6 w-6 text-rose-500" /> Health Records
-                </h1>
-                <p className="mt-1 max-w-3xl text-sm text-slate-500">
-                    Students with allergies or medical conditions, and every health incident at school. To see or change a
-                    student&apos;s full information, or record an incident, open their page and the Health tab.
-                </p>
-            </div>
+        <div className="space-y-6">
+            <PageHeader
+                title="Student Health Records & Medical Log"
+                subtitle="Students with allergies or medical conditions, and institutional health incident registries."
+                icon={<HeartPulse className="h-6 w-6 text-rose-500" />}
+            />
 
             <section className="space-y-3">
                 <div className="flex flex-wrap items-end justify-between gap-3">

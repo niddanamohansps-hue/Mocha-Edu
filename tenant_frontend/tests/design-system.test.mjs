@@ -15,7 +15,7 @@ describe("Phase 1: Global UI Design System & Token Standardization Tests", () =>
         const cssContent = fs.readFileSync(GLOBALS_CSS_PATH, "utf8");
 
         it("defines consolidated light mode semantic tokens with accessible contrast", () => {
-            assert.match(cssContent, /--primary:\s*#0284c7/, "Primary brand color should be accessible Sky-600");
+            assert.match(cssContent, /--primary:\s*(?:#0369a1|#0284c7)/, "Primary brand color should be accessible Sky-700 / Sky-600");
             assert.match(cssContent, /--foreground:\s*#0f172a/, "Foreground text should be Slate-900");
             assert.match(cssContent, /--accent:\s*#f1f5f9/, "Subtle surface hover accent should be Slate-100");
             assert.match(cssContent, /--accent-foreground:\s*#0f172a/, "Accent foreground should be Slate-900");

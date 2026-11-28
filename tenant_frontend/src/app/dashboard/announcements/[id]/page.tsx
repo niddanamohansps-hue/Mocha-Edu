@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Megaphone } from "lucide-react";
 import { useMyAnnouncement } from "@/hooks/useAnnouncements";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { ErrorState } from "@/components/feedback/ErrorState";
+import { PageHeader } from "@/components/common/PageLayout";
 
 // Target of the notification link (/dashboard/announcements/<id>). Uses the
 // recipient-scoped endpoint, so it works for students, parents and staff alike
@@ -34,11 +35,16 @@ export default function AnnouncementDetailPage() {
                     <ErrorState message="Failed to load the announcement. Please try again." onRetry={refetch} />
                 )
             ) : data ? (
-                <article className="rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-3">
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">{data.title}</h1>
-                    <p className="text-xs text-slate-400">{new Date(data.published_at).toLocaleString()}</p>
-                    <p className="text-slate-700 dark:text-slate-300 whitespace-pre-line break-words">{data.body}</p>
-                </article>
+                <div className="space-y-4">
+                    <PageHeader
+                        title={data.title}
+                        description={`Published ${new Date(data.published_at).toLocaleString()}`}
+                        icon={<Megaphone className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                    />
+                    <article className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
+                        <p className="text-slate-700 dark:text-slate-300 whitespace-pre-line break-words leading-relaxed">{data.body}</p>
+                    </article>
+                </div>
             ) : null}
         </div>
     );

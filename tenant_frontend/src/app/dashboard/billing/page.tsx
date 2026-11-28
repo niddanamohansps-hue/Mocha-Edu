@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import {
     Table,
     TableBody,
@@ -171,40 +172,28 @@ export default function BillingPage() {
     return (
         <div className="space-y-6 max-w-6xl">
             {/* Page Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 dark:border-slate-800 pb-5">
-                <div>
-                    <div className="flex items-center gap-2">
-                        <div className="p-2 rounded-xl bg-sky-600 text-white shadow-sm">
-                            <CreditCard className="h-5 w-5" />
-                        </div>
-                        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                            Billing & Subscriptions
-                        </h1>
-                        <Badge variant="outline" className="border-sky-300 dark:border-sky-800 text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/50 text-xs">
-                            SaaS Account
-                        </Badge>
-                    </div>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Manage your school&apos;s EduSekai cloud subscription, automated renewal mandates, and official GST tax invoices.
-                    </p>
-                </div>
-
-                {needsPayment && (
-                    <Button
-                        size="sm"
-                        onClick={() => payNow.mutate(undefined)}
-                        disabled={busy}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm h-9"
-                    >
-                        {payNow.isPending ? (
-                            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        ) : (
-                            <CreditCard className="h-4 w-4 mr-2" />
-                        )}
-                        Complete Payment Now
-                    </Button>
-                )}
-            </div>
+            <PageHeader
+                title="Billing & Subscriptions"
+                subtitle="Manage your school's EduSekai cloud subscription, automated renewal mandates, and official GST tax invoices."
+                icon={<CreditCard className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    needsPayment ? (
+                        <Button
+                            size="sm"
+                            onClick={() => payNow.mutate(undefined)}
+                            disabled={busy}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm h-9"
+                        >
+                            {payNow.isPending ? (
+                                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                            ) : (
+                                <CreditCard className="h-4 w-4 mr-2" />
+                            )}
+                            Complete Payment Now
+                        </Button>
+                    ) : undefined
+                }
+            />
 
             {!sub ? (
                 <div className="p-8 rounded-2xl border border-slate-200 dark:border-slate-800 text-center space-y-3 bg-white dark:bg-slate-900">

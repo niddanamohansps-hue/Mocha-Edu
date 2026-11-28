@@ -50,6 +50,7 @@ import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { ConfirmationDialog } from "@/components/feedback/ConfirmationDialog";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import { Avatar } from "@/components/ui/avatar";
 import { toast } from "sonner";
 
@@ -149,48 +150,42 @@ export default function StaffPage() {
     return (
         <div className="space-y-4">
             {/* 1. Executive Top Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
-                <div>
-                    <div className="flex items-center gap-2.5">
-                        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                            Staff Directory
-                        </h1>
+            <PageHeader
+                title="Staff Directory"
+                subtitle="Manage employee profiles, designations, department allocations, and portal credentials."
+                icon={<Briefcase className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
                         <Badge
                             variant="secondary"
                             className="bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-300/80 font-semibold text-xs px-2 py-0.5"
                         >
                             {totalCount} Active Members
                         </Badge>
+                        {(isOwner || canManagePortal) && (
+                            <Button
+                                onClick={() => router.push("/dashboard/portal-access/staff")}
+                                variant="outline"
+                                size="sm"
+                                className="gap-1.5"
+                            >
+                                <Lock className="h-3.5 w-3.5 text-slate-500" />
+                                <span>Portal Access</span>
+                            </Button>
+                        )}
+                        {(isOwner || can("add_staff")) && (
+                            <Button
+                                onClick={() => router.push("/dashboard/staff/onboarding")}
+                                size="sm"
+                                className="gap-1.5"
+                            >
+                                <UserPlus className="h-3.5 w-3.5 stroke-[2.5]" />
+                                <span>Onboard Staff</span>
+                            </Button>
+                        )}
                     </div>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                        Manage employee profiles, designations, department allocations, and portal credentials.
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-                    {(isOwner || canManagePortal) && (
-                        <Button
-                            onClick={() => router.push("/dashboard/portal-access/staff")}
-                            variant="outline"
-                            size="sm"
-                            className="gap-1.5"
-                        >
-                            <Lock className="h-3.5 w-3.5 text-slate-500" />
-                            <span>Portal Access</span>
-                        </Button>
-                    )}
-                    {(isOwner || can("add_staff")) && (
-                        <Button
-                            onClick={() => router.push("/dashboard/staff/onboarding")}
-                            size="sm"
-                            className="gap-1.5"
-                        >
-                            <UserPlus className="h-3.5 w-3.5 stroke-[2.5]" />
-                            <span>Onboard Staff</span>
-                        </Button>
-                    )}
-                </div>
-            </div>
+                }
+            />
 
             {/* 2. Unified High-Density Filter & Segment Bar */}
             <div className="p-3 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-2xs flex flex-col sm:flex-row gap-2.5 items-center justify-between">

@@ -15,13 +15,14 @@ body {
       "Segoe UI Symbol",
       "Noto Color Emoji"
     );
-  /* The dashboard shell (dashboard/layout.tsx) owns its own h-screen +
-     overflow-hidden container and delegates all scrolling to its inner
-     <main>. Without constraining html/body too, the document itself can
-     still grow taller than the viewport and scroll independently -
-     producing a second, out-of-sync scrollbar and making any `sticky`
-     element inside <main> appear to float mid-page instead of pinned to
-     the real bottom of the browser window. */
+  /* Document root defaults to normal, accessible document scrolling */
+  min-height: 100%;
+}
+
+/* Scope the viewport scroll lock strictly to the dashboard shell so that
+   standalone public, authentication, and verification pages retain natural document scrolling. */
+html:has(.dashboard-shell),
+body:has(.dashboard-shell) {
   height: 100%;
   overflow: hidden;
 }
@@ -50,6 +51,15 @@ body {
 
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
+
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
 
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
@@ -85,11 +95,20 @@ body {
   --popover: #ffffff;
   --popover-foreground: #0f172a;
 
-  --primary: #0284c7;
+  --primary: #0369a1;
   --primary-foreground: #ffffff;
 
   --secondary: #0d9488;
   --secondary-foreground: #ffffff;
+
+  --success: #047857;
+  --success-foreground: #ffffff;
+
+  --warning: #d97706;
+  --warning-foreground: #ffffff;
+
+  --info: #0284c7;
+  --info-foreground: #ffffff;
 
   --muted: #f1f5f9;
   --muted-foreground: #64748b;
@@ -123,6 +142,15 @@ body {
 
   --secondary: #14b8a6;
   --secondary-foreground: #ffffff;
+
+  --success: #10b981;
+  --success-foreground: #ffffff;
+
+  --warning: #f59e0b;
+  --warning-foreground: #ffffff;
+
+  --info: #38bdf8;
+  --info-foreground: #ffffff;
 
   --muted: #1e293b;
   --muted-foreground: #94a3b8;
@@ -224,15 +252,22 @@ body {
 
   /* A clear keyboard focus ring everywhere. */
   :focus-visible {
-    outline: 2px solid #0284c7;
+    outline: 2px solid #0369a1;
     outline-offset: 2px;
   }
 
-  /* Respect the device setting for people who find animation uncomfortable. */
+  .dark :focus-visible {
+    outline: 2px solid #38bdf8;
+    outline-offset: 2px;
+  }
+
+  /* Respect the device setting for people who find animation uncomfortable.
+     Disables disorienting movements, zooms, and sliding transitions while preserving
+     essential loading spinners and progress feedback. */
   @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
+    *:not([class*="animate-spin"]):not([aria-busy="true"]):not([data-loading="true"]),
+    *:not([class*="animate-spin"]):not([aria-busy="true"]):not([data-loading="true"])::before,
+    *:not([class*="animate-spin"]):not([aria-busy="true"]):not([data-loading="true"])::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;

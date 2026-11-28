@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { ErrorState } from "@/components/feedback/ErrorState";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import { usePaymentGateways, useSavePaymentGateway, useTestPaymentGateway } from "@/hooks/useFees";
 import { usePermissions } from "@/providers/PermissionProvider";
@@ -166,13 +167,11 @@ export default function PaymentGatewaysPage() {
 
     return (
         <div className="space-y-6">
-            <div>
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Payment Gateways</h1>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    Choose how parents pay fees online. Money goes straight to your school&apos;s own account with the gateway.
-                    Start in Test mode, make a test payment, then switch to Live.
-                </p>
-            </div>
+            <PageHeader
+                title="Payment Gateways"
+                subtitle="Choose how parents pay fees online. Money goes straight to your school's own account with the gateway."
+                icon={<CreditCard className="h-6 w-6 text-sky-600" />}
+            />
             {isLoading ? <LoadingState className="py-16" /> : isError || !data ? <ErrorState onRetry={refetch} /> : (
                 <div className="grid gap-4 xl:grid-cols-2">
                     {data.map((setup) => <GatewayCard key={setup.gateway} setup={setup} />)}

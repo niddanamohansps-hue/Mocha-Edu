@@ -40,6 +40,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import { Pagination } from "@/components/ui/pagination";
 import { ConfirmationDialog } from "@/components/feedback/ConfirmationDialog";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -189,48 +190,43 @@ export default function LoansPage() {
     return (
         <div className="space-y-6 max-w-7xl mx-auto pb-24 animate-in fade-in duration-500">
             {/* 1. Senior Executive Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <div className="flex items-center gap-2 mb-1">
-                        <Link
-                            href="/dashboard/library"
-                            className="text-xs text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1 font-semibold"
-                        >
-                            <ArrowLeft className="w-3.5 h-3.5" /> Back to Books Catalog
-                        </Link>
-                    </div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <Clock className="h-7 w-7 text-indigo-600 dark:text-indigo-400" />
-                        <span>Circulation &amp; Book Lending Desk</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Issue library copies to students and faculty, handle check-in returns, and monitor overdue items
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-2.5 shrink-0">
-                    <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="gap-1.5"
-                    >
-                        <Link href="/dashboard/library/fines">
-                            <Coins className="h-3.5 w-3.5 text-amber-500" />
-                            <span>Fine Registry</span>
-                        </Link>
-                    </Button>
-                    {canLend && (
-                        <Button
-                            onClick={() => setIssuing(true)}
-                            size="sm"
-                            className="bg-indigo-600 hover:bg-indigo-500 text-white gap-1.5"
-                        >
-                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                            <span>Issue Book to Borrower</span>
-                        </Button>
-                    )}
-                </div>
+            <div>
+                <Link
+                    href="/dashboard/library"
+                    className="text-xs text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 font-semibold mb-2"
+                >
+                    <ArrowLeft className="w-3.5 h-3.5" /> Back to Books Catalog
+                </Link>
+                <PageHeader
+                    title="Circulation & Book Lending Desk"
+                    subtitle="Issue library copies to students and faculty, handle check-in returns, and monitor overdue items"
+                    icon={<Clock className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                    action={
+                        <div className="flex items-center gap-2.5 shrink-0">
+                            <Button
+                                asChild
+                                variant="outline"
+                                size="sm"
+                                className="gap-1.5"
+                            >
+                                <Link href="/dashboard/library/fines">
+                                    <Coins className="h-3.5 w-3.5 text-amber-500" />
+                                    <span>Fine Registry</span>
+                                </Link>
+                            </Button>
+                            {canLend && (
+                                <Button
+                                    onClick={() => setIssuing(true)}
+                                    size="sm"
+                                    className="gap-1.5"
+                                >
+                                    <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                                    <span>Issue Book to Borrower</span>
+                                </Button>
+                            )}
+                        </div>
+                    }
+                />
             </div>
 
             {/* 2. Closed / Returned Notice Banner */}

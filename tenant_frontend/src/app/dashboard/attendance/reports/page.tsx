@@ -2,12 +2,13 @@
 
 import { ResponsiveList } from "@/components/common/ResponsiveList";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, BarChart3, Users, AlertTriangle } from "lucide-react";
 import { useSections } from "@/hooks/useAcademics";
 import { useBelowThresholdReport, useSectionAttendanceSummary, useTenantAttendanceSummary } from "@/hooks/useAttendance";
 import { usePermissions } from "@/providers/PermissionProvider";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, StatCard } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -49,33 +50,49 @@ function AttendanceReportsPageContent() {
     const { data: belowThreshold, isLoading: loadingThreshold, isError: belowThresholdError, refetch: refetchBelowThreshold } = useBelowThresholdReport(sectionId || undefined);
 
     return (
-        <div className="space-y-8">
-            <div>
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Attendance Reports</h1>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    Today's tenant-wide summary, section comparisons, and students below threshold
-                </p>
+        <div className="space-y-6">
+            <PageHeader
+                title="Attendance Reports"
+                subtitle="Today's tenant-wide summary, section comparisons, and students below threshold"
+                icon={<BarChart3 className="h-6 w-6 text-sky-600" />}
+            />
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <StatCard
+                    title="Today's Tenant Attendance"
+                    value={
+                        loadingTenant
+                            ? "..."
+                            : tenantSummary?.percentage !== null && tenantSummary?.percentage !== undefined
+                            ? `${tenantSummary.percentage}%`
+                            : "—"
+                    }
+                    subtitle="Aggregated across all classes"
+                    icon={<Users className="h-4 w-4" />}
+                    loading={loadingTenant}
+                />
+
+                {sectionId && (
+                    <StatCard
+                        title="Selected Section Attendance"
+                        value={
+                            loadingSection
+                                ? "..."
+                                : sectionSummary?.percentage !== null && sectionSummary?.percentage !== undefined
+                                ? `${sectionSummary.percentage}%`
+                                : "—"
+                        }
+                        subtitle="Current active section"
+                        icon={<Users className="h-4 w-4" />}
+                        loading={loadingSection}
+                    />
+                )}
             </div>
 
-            <Card className="border-none shadow-md">
-                <CardContent className="p-6">
-                    <p className="text-xs text-slate-500 uppercase font-bold mb-2">Today's Tenant Attendance</p>
-                    {loadingTenant ? (
-                        <LoaderCircle className="h-6 w-6 animate-spin text-indigo-600" />
-                    ) : (
-                        <p className="text-4xl font-black">
-                            {tenantSummary?.percentage !== null && tenantSummary?.percentage !== undefined
-                                ? `${tenantSummary.percentage}%`
-                                : "—"}
-                        </p>
-                    )}
-                </CardContent>
-            </Card>
-
             <div className="w-72">
-                <label className="text-xs font-medium text-slate-500 mb-1 block">Section</label>
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block">Academic Section</label>
                 <Select value={sectionId} onValueChange={(v) => updateParams({ sectionId: v })}>
-                    <SelectTrigger>
+                    <SelectTrigger className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
                         <SelectValue placeholder="All sections" />
                     </SelectTrigger>
                     <SelectContent>
@@ -87,23 +104,6 @@ function AttendanceReportsPageContent() {
                     </SelectContent>
                 </Select>
             </div>
-
-            {sectionId && (
-                <Card className="border-none shadow-md">
-                    <CardContent className="p-6">
-                        <p className="text-xs text-slate-500 uppercase font-bold mb-2">Section Attendance</p>
-                        {loadingSection ? (
-                            <LoaderCircle className="h-6 w-6 animate-spin text-indigo-600" />
-                        ) : (
-                            <p className="text-3xl font-black">
-                                {sectionSummary?.percentage !== null && sectionSummary?.percentage !== undefined
-                                    ? `${sectionSummary.percentage}%`
-                                    : "—"}
-                            </p>
-                        )}
-                    </CardContent>
-                </Card>
-            )}
 
             <div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-3">

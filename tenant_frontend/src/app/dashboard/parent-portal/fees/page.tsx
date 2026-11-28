@@ -21,6 +21,7 @@ import Unauthorized from "@/components/Unauthorized";
 import ChildSwitcher from "@/components/parent-portal/ChildSwitcher";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { ResponsiveList } from "@/components/common/ResponsiveList";
+import { PageHeader } from "@/components/common/PageLayout";
 import { PaymentReviewModal } from "@/components/dashboard/fees/PaymentReviewModal";
 import { ReceiptModal } from "@/components/dashboard/fees/ReceiptModal";
 import { OnlineOrdersTable } from "@/components/dashboard/fees/OnlineOrdersTable";
@@ -91,39 +92,33 @@ export default function ParentPortalFeesPage() {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Child Fees</h1>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Outstanding balance, fees breakdown, and secure online payment for your child.
-                    </p>
-                </div>
-                {canPay && eligibleFees.length > 0 && selectedChildId && (
-                    <Button
-                        onClick={() => setIsReviewModalOpen(true)}
-                        disabled={selectedFeeIds.length === 0}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-2 self-start sm:self-auto shadow-sm"
-                    >
-                        <CreditCard className="h-4 w-4" />
-                        Pay Selected ({selectedFeeIds.length}) — {CURRENCY} {selectedTotal.toFixed(2)}
-                    </Button>
-                )}
-            </div>
-
-            {/* Child Switcher Component */}
-            <div className="flex items-center gap-3">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Child:
-                </span>
-                <ChildSwitcher
-                    childOptions={children || []}
-                    selectedId={selectedChildId}
-                    onChange={(id) => {
-                        setSelectedChildId(id);
-                        setSelectedFeeIds([]);
-                    }}
-                />
-            </div>
+            <PageHeader
+                title="Child Fees & Payments"
+                description="Outstanding balance, fees breakdown, and secure online payment for your child."
+                icon={<CreditCard className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    <div className="flex flex-wrap items-center gap-3">
+                        <ChildSwitcher
+                            childOptions={children || []}
+                            selectedId={selectedChildId}
+                            onChange={(id) => {
+                                setSelectedChildId(id);
+                                setSelectedFeeIds([]);
+                            }}
+                        />
+                        {canPay && eligibleFees.length > 0 && selectedChildId && (
+                            <Button
+                                onClick={() => setIsReviewModalOpen(true)}
+                                disabled={selectedFeeIds.length === 0}
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-2 shadow-xs"
+                            >
+                                <CreditCard className="h-4 w-4" />
+                                Pay Selected ({selectedFeeIds.length}) — {CURRENCY} {selectedTotal.toFixed(2)}
+                            </Button>
+                        )}
+                    </div>
+                }
+            />
 
             {loadingChildren ? (
                 <div className="flex items-center justify-center py-20">

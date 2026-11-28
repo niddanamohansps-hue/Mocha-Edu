@@ -1,8 +1,10 @@
 "use client";
 
 import { ResponsiveList } from "@/components/common/ResponsiveList";
+import { Calendar } from "lucide-react";
 import { useMyTimetable } from "@/hooks/useTimetable";
 import { DAY_LABELS } from "@/types/Timetable";
+import { PageHeader } from "@/components/common/PageLayout";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -12,12 +14,11 @@ export default function MySchedulePage() {
 
     return (
         <div className="space-y-6">
-            <div>
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-white">My Schedule</h1>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    Your own weekly timetable, read-only
-                </p>
-            </div>
+            <PageHeader
+                title="My Schedule"
+                subtitle="Your own weekly timetable, read-only"
+                icon={<Calendar className="h-6 w-6 text-sky-600" />}
+            />
 
             {isLoading ? (
                 <LoadingState className="py-20" />

@@ -44,7 +44,7 @@ interface StudentIDCardModalProps {
         guardian_name?: string;
         phone?: string;
         address?: string;
-        is_rte?: boolean;
+        is_rte?: boolean | null;
     } | null;
 }
 

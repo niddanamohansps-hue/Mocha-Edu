@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Megaphone } from "lucide-react";
 import { useAnnouncement, useAnnouncementRecipients } from "@/hooks/useAnnouncements";
 import { usePermissions } from "@/providers/PermissionProvider";
 import { AUDIENCE_LABELS } from "@/types/Announcements";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
+import { PageHeader } from "@/components/common/PageLayout";
 
 export default function ManageAnnouncementDetailPage() {
     const params = useParams<{ id: string }>();
@@ -43,24 +44,20 @@ export default function ManageAnnouncementDetailPage() {
                 <ErrorState message="Failed to load the announcement." onRetry={refetch} />
             ) : (
                 <>
-                    <div className="space-y-3">
-                        <div className="flex flex-wrap items-center gap-3">
-                            <h1 className="text-2xl font-bold text-slate-900 dark:text-white break-words">{data.title}</h1>
-                            <AnnouncementStatusBadge status={data.status} />
-                        </div>
-                        <p className="text-xs text-slate-500">
-                            To {AUDIENCE_LABELS[data.audience_type].toLowerCase()}
-                            {data.send_email ? " - also by email" : ""}
-                            {data.scheduled_at && data.status === "scheduled"
-                                ? ` - sends ${new Date(data.scheduled_at).toLocaleString()}`
-                                : ""}
-                            {data.published_at ? ` - published ${new Date(data.published_at).toLocaleString()}` : ""}
-                        </p>
-                        <AnnouncementActions announcement={data} onDeleted={() => router.push("/dashboard/announcements/manage")} />
-                    </div>
+                    <PageHeader
+                        title={
+                            <span className="flex flex-wrap items-center gap-3">
+                                <span className="break-words">{data.title}</span>
+                                <AnnouncementStatusBadge status={data.status} />
+                            </span>
+                        }
+                        description={`To ${AUDIENCE_LABELS[data.audience_type].toLowerCase()}${data.send_email ? " · also by email" : ""}${data.scheduled_at && data.status === "scheduled" ? ` · sends ${new Date(data.scheduled_at).toLocaleString()}` : ""}${data.published_at ? ` · published ${new Date(data.published_at).toLocaleString()}` : ""}`}
+                        icon={<Megaphone className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                        actions={<AnnouncementActions announcement={data} onDeleted={() => router.push("/dashboard/announcements/manage")} />}
+                    />
 
-                    <article className="rounded-2xl border border-slate-200 dark:border-slate-800 p-6">
-                        <p className="text-slate-700 dark:text-slate-300 whitespace-pre-line break-words">{data.body}</p>
+                    <article className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
+                        <p className="text-slate-700 dark:text-slate-300 whitespace-pre-line break-words leading-relaxed">{data.body}</p>
                     </article>
 
                     {hasRecipients && can("manage_announcements") && (

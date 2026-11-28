@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { Megaphone } from "lucide-react";
 import { useMyAnnouncements } from "@/hooks/useAnnouncements";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/common/PageLayout";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -15,12 +17,11 @@ export default function MyAnnouncementsPage() {
 
     return (
         <div className="space-y-6 max-w-3xl">
-            <div>
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-white">My Announcements</h1>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    Announcements sent to you, newest first.
-                </p>
-            </div>
+            <PageHeader
+                title="My Announcements"
+                subtitle="Announcements sent to you, newest first"
+                icon={<Megaphone className="h-6 w-6 text-sky-600" />}
+            />
 
             {isLoading ? (
                 <LoadingState className="py-20" />

@@ -313,13 +313,13 @@ export default function Student360Page({ params }: Student360PageProps) {
                                 <div>
                                     <span className="text-slate-400 block font-medium">Religion</span>
                                     <span className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 block">
-                                        {student.religion || "—"}
+                                        {student.sensitive_hidden ? "Hidden" : student.religion || "—"}
                                     </span>
                                 </div>
                                 <div>
                                     <span className="text-slate-400 block font-medium">Social Category</span>
                                     <span className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 block">
-                                        {student.social_category || student.caste_category || "General"}
+                                        {student.sensitive_hidden ? "Hidden" : student.social_category || student.caste_category || "General"}
                                     </span>
                                 </div>
                                 <div>
@@ -366,7 +366,7 @@ export default function Student360Page({ params }: Student360PageProps) {
                                 <div>
                                     <span className="text-slate-400 block font-medium">RTE Free Quota</span>
                                     <span className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 block">
-                                        {student.is_rte ? "Yes (RTE Entitled)" : "No"}
+                                        {student.is_rte == null ? "Hidden" : student.is_rte ? "Yes (RTE Entitled)" : "No"}
                                     </span>
                                 </div>
                                 <div>

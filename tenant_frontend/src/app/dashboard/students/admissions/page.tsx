@@ -12,6 +12,7 @@ import NewApplicationDialog from "@/components/dashboard/admissions/NewApplicati
 import EnquiryDialog from "@/components/dashboard/admissions/EnquiryDialog";
 import { useAdmissionsDashboard } from "@/hooks/useAdmissions";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/common/PageLayout";
 import {
     GraduationCap,
     UserPlus,
@@ -50,42 +51,36 @@ export default function AdmissionsPage() {
     return (
         <div className="space-y-6 pb-12 max-w-7xl mx-auto animate-in fade-in duration-500">
             {/* 1. Page Header with Clean Action Strip */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <GraduationCap className="w-7 h-7 text-sky-600 dark:text-sky-400" />
-                        <span>Admissions & Enrollment Hub</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Track prospective enquiries, manage multi-stage application reviews, verify documents, and enroll qualified students
-                    </p>
-                </div>
-
-                {/* Primary Action Buttons */}
-                <div className="flex items-center gap-2.5 shrink-0">
-                    {canManageEnquiries && (
-                        <Button
-                            onClick={() => setIsNewEnquiryOpen(true)}
-                            variant="outline"
-                            size="sm"
-                            className="h-9 px-3 gap-1.5 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer shadow-2xs"
-                        >
-                            <PhoneCall className="h-3.5 w-3.5 text-slate-500" />
-                            <span>New Enquiry</span>
-                        </Button>
-                    )}
-                    {canManageApplications && (
-                        <Button
-                            onClick={() => setIsNewApplicationOpen(true)}
-                            size="sm"
-                            className="h-9 px-4 gap-1.5 bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs rounded-lg shadow-sm cursor-pointer transition active:scale-95"
-                        >
-                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                            <span>New Application</span>
-                        </Button>
-                    )}
-                </div>
-            </div>
+            <PageHeader
+                title="Admissions & Enrollment Hub"
+                description="Track prospective enquiries, manage multi-stage application reviews, verify documents, and enroll qualified students."
+                icon={<GraduationCap className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    <div className="flex items-center gap-2.5 shrink-0">
+                        {canManageEnquiries && (
+                            <Button
+                                onClick={() => setIsNewEnquiryOpen(true)}
+                                variant="outline"
+                                size="sm"
+                                className="h-9 px-3 gap-1.5 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer shadow-2xs"
+                            >
+                                <PhoneCall className="h-3.5 w-3.5 text-slate-500" />
+                                <span>New Enquiry</span>
+                            </Button>
+                        )}
+                        {canManageApplications && (
+                            <Button
+                                onClick={() => setIsNewApplicationOpen(true)}
+                                size="sm"
+                                className="h-9 px-4 gap-1.5 bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs rounded-lg shadow-xs cursor-pointer transition active:scale-95"
+                            >
+                                <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                                <span>New Application</span>
+                            </Button>
+                        )}
+                    </div>
+                }
+            />
 
             {/* 2. Top Metric Cards (High-Density Enterprise KPI Cards) */}
             <AdmissionsStatsCards stats={stats} isLoading={statsLoading} />

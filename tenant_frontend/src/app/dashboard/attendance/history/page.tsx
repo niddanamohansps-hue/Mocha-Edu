@@ -17,6 +17,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -85,19 +86,15 @@ export default function AttendanceHistoryPage() {
     return (
         <div className="space-y-6 max-w-7xl mx-auto pb-16 animate-in fade-in duration-500">
             {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <History className="h-7 w-7 text-sky-600 dark:text-sky-400" />
-                        <span>Attendance History &amp; Audits</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        {isStudent
-                            ? "Review your personal attendance percentages, presence logs, and leave remarks"
-                            : "Inspect individual student attendance records, absentee logs, and date-range metrics"}
-                    </p>
-                </div>
-            </div>
+            <PageHeader
+                icon={<History className="h-6 w-6" />}
+                title="Attendance History & Audits"
+                description={
+                    isStudent
+                        ? "Review your personal attendance percentages, presence logs, and leave remarks"
+                        : "Inspect individual student attendance records, absentee logs, and date-range metrics"
+                }
+            />
 
             {/* Filter Card */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-2xs space-y-4">

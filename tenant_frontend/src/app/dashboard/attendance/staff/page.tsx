@@ -2,7 +2,7 @@
 
 import { ResponsiveList } from "@/components/common/ResponsiveList";
 import { useState } from "react";
-import { LoaderCircle, CheckCheck } from "lucide-react";
+import { LoaderCircle, CheckCheck, Users } from "lucide-react";
 import { useStaffMembers } from "@/hooks/useStaff";
 import { useSubmitStaffAttendance } from "@/hooks/useAttendance";
 import { AttendanceStatus } from "@/types/Attendance";
@@ -10,6 +10,7 @@ import { usePermissions } from "@/providers/PermissionProvider";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -64,12 +65,11 @@ function StaffAttendancePageContent() {
 
     return (
         <div className="space-y-6">
-            <div>
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Staff Attendance</h1>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    Manually record daily attendance for staff members
-                </p>
-            </div>
+            <PageHeader
+                title="Staff Attendance"
+                subtitle="Manually record daily attendance for staff members"
+                icon={<Users className="h-6 w-6 text-sky-600" />}
+            />
 
             <div className="flex flex-wrap gap-4 items-end">
                 <div className="w-48">

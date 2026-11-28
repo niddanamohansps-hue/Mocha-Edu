@@ -10,6 +10,7 @@ import LevelsTab from "@/components/dashboard/academics/LevelsTab";
 import SectionsTab from "@/components/dashboard/academics/SectionsTab";
 import SubjectsTab from "@/components/dashboard/academics/SubjectsTab";
 import AcademicYearsTab from "@/components/dashboard/academics/AcademicYearsTab";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 
 function AcademicsContent() {
@@ -77,12 +78,11 @@ export default function AcademicsPage() {
 
     return (
         <div className="flex flex-col gap-6">
-            <div>
-                <h1 className="text-3xl font-bold tracking-tight">Academic Structure</h1>
-                <p className="text-muted-foreground">
-                    Manage your institution's academic structure, curriculum, sessions, and classes.
-                </p>
-            </div>
+            <PageHeader
+                title="Academic Structure"
+                subtitle="Manage your institution's academic structure, curriculum, sessions, and classes"
+                icon={<GraduationCap className="h-6 w-6 text-sky-600" />}
+            />
 
             <Suspense fallback={<div className="h-40 animate-pulse bg-slate-100 dark:bg-slate-800 rounded-lg" />}>
                 <AcademicsContent />

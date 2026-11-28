@@ -18,6 +18,7 @@ import {
     TableCellAction,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AddApplicantDialog } from "@/components/recruitment/AddApplicantDialog";
 import { ApplicantDialog } from "@/components/recruitment/ApplicantDialog";
@@ -57,21 +58,20 @@ function RecruitContent({
 }) {
     return (
         <div className="max-w-6xl mx-auto space-y-8">
-            <div className="space-y-2">
-                <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Recruitment</h1>
-                <p className="text-slate-500 dark:text-slate-400 max-w-2xl">
-                    Post openings, track applicants through interviews and offers, and hire them into the staff records.
-                </p>
-                {canView && (
-                    <p className="text-sm text-slate-500">
-                        Published openings are shown to candidates on your public{" "}
-                        <Link href="/careers" target="_blank" className="underline">
-                            careers page
-                        </Link>
-                        ; share that link to receive applications online.
-                    </p>
-                )}
-            </div>
+            <PageHeader
+                title="Recruitment & Job Openings"
+                subtitle="Post openings, track applicants through interviews and offers, and hire them into the staff records."
+                icon={<Briefcase className="h-6 w-6 text-sky-600" />}
+                action={
+                    canView ? (
+                        <Button asChild variant="outline" size="sm">
+                            <Link href="/careers" target="_blank">
+                                Public Careers Page
+                            </Link>
+                        </Button>
+                    ) : undefined
+                }
+            />
 
             {canView && <Pipeline canManage={canManage} canHire={canHire} />}
 

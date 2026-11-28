@@ -162,27 +162,27 @@ export default function ProfilePage() {
     return (
         <div className="space-y-8">
             {/* Header Section */}
-            <div className="relative h-24 bg-gradient-to-r from-sky-600 via-sky-600 to-teal-600 rounded-xl overflow-hidden shadow-xl shadow-sky-500/10 animate-in fade-in slide-in-from-top-4 duration-700 mb-5 flex items-center gap-5 pl-5">
-                <div className="absolute -top-10 -right-10 w-40 h-40 bg-white/10 rounded-full blur-2xl" />
-                <div className="p-2 bg-white rounded-4xl shadow-2xl relative z-10 transition-transform duration-300 ease-out hover:scale-105 hover:-rotate-3">
+            <div className="relative min-h-24 bg-gradient-to-r from-sky-600 via-sky-600 to-teal-600 rounded-xl overflow-hidden shadow-xl shadow-sky-500/10 animate-in fade-in slide-in-from-top-4 duration-700 mb-5 flex items-center gap-5 p-4 sm:p-5">
+                <div className="absolute -top-10 -right-10 w-40 h-40 bg-white/10 rounded-full blur-2xl pointer-events-none" />
+                <div className="p-2 bg-white rounded-3xl shadow-xl relative z-10 shrink-0">
                     <div className="relative group">
-                        <User className="h-12 w-12 text-sky-600" />
+                        <User className="h-10 w-10 sm:h-12 sm:w-12 text-sky-600" />
                     </div>
                 </div>
 
-                <div className="hidden md:block text-white">
+                <div className="text-white min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                        <h1 className="text-2xl font-bold">
+                        <h1 className="text-xl sm:text-2xl font-bold truncate">
                             {formData.first_name || formData.last_name
                                 ? `${formData.first_name || ''} ${formData.last_name || ''}`.trim()
                                 : 'New Member'}
                         </h1>
-                        <BadgeCheck className="h-5 w-5 text-sky-200" />
+                        <BadgeCheck className="h-5 w-5 text-sky-200 shrink-0" />
                     </div>
-                    <div className="flex items-center gap-4 text-sky-50/80 text-sm font-medium">
-                        <span className="flex items-center gap-1.5 capitalize"><ShieldCheck className="h-3.5 w-3.5" /> {role}</span>
-                        <div className="h-1 w-1 rounded-full bg-white/40" />
-                        <span className="flex items-center gap-1.5"><Mail className="h-3.5 w-3.5" /> {profile?.email || 'No email provided'}</span>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sky-50/80 text-xs sm:text-sm font-medium">
+                        <span className="flex items-center gap-1.5 capitalize"><ShieldCheck className="h-3.5 w-3.5 shrink-0" /> {role}</span>
+                        <div className="h-1 w-1 rounded-full bg-white/40 hidden sm:block" />
+                        <span className="flex items-center gap-1.5 truncate"><Mail className="h-3.5 w-3.5 shrink-0" /> {profile?.email || 'No email provided'}</span>
                     </div>
                 </div>
             </div>

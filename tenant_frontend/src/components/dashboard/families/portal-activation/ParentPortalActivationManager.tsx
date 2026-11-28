@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { usePermissions } from "@/providers/PermissionProvider";
 import Unauthorized from "@/components/Unauthorized";
+import { Users } from "lucide-react";
+import { PageHeader } from "@/components/common/PageLayout";
 import { cn } from "@/lib/utils";
 import { useParentCredentials } from "@/hooks/useFamilies";
 
@@ -26,16 +28,11 @@ export default function ParentPortalActivationManager() {
     return (
         <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20">
             {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="space-y-1">
-                    <h1 className="text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
-                        Parent Portal Access
-                    </h1>
-                    <p className="text-lg text-slate-500 dark:text-slate-400">
-                        Provision parent identities and distribute onboarding credentials.
-                    </p>
-                </div>
-            </div>
+            <PageHeader
+                title="Parent Portal Access"
+                description="Provision parent identities and distribute onboarding credentials."
+                icon={<Users className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+            />
 
             {/* Custom Tabs */}
             <div className="flex p-1 bg-slate-100 dark:bg-slate-800/50 rounded-2xl w-fit">

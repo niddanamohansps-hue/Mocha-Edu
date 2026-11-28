@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, Settings, Sliders, CalendarDays } from "lucide-react";
 import { useAttendanceSettings, useUpdateAttendanceSettings } from "@/hooks/useAttendance";
 import { usePermissions } from "@/providers/PermissionProvider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, SectionCard } from "@/components/ui/card";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -83,77 +84,84 @@ function AttendanceSettingsForm() {
     }
 
     return (
-        <div className="space-y-6 max-w-2xl">
-            <div>
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Attendance Settings</h1>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    Configure how each status counts toward the attendance percentage. Leave a weight blank to
-                    exclude that status from the percentage entirely.
-                </p>
-            </div>
+        <div className="space-y-6 max-w-3xl">
+            <PageHeader
+                title="Attendance Settings"
+                subtitle="Configure status calculation weights, threshold alerts, lock policies, and weekly off days"
+                icon={<Settings className="h-6 w-6 text-sky-600" />}
+            />
 
-            <Card className="border-none shadow-md">
-                <CardContent className="p-6 space-y-4">
+            <SectionCard
+                title="Status Calculation Weights"
+                description="Configure how each status counts toward the attendance percentage. Leave blank to exclude."
+            >
+                <div className="space-y-3">
                     {Object.entries(STATUS_LABELS).map(([key, label]) => (
-                        <div key={key} className="flex flex-wrap items-center justify-between gap-4">
-                            <label className="text-sm font-medium">{label}</label>
-                            <Input aria-label="Excluded"
+                        <div key={key} className="flex flex-wrap items-center justify-between gap-4 py-1.5 border-b border-slate-100 dark:border-slate-800 last:border-none">
+                            <label className="text-sm font-medium text-slate-700 dark:text-slate-300">{label}</label>
+                            <Input
+                                aria-label="Excluded"
                                 type="number"
                                 step="0.1"
                                 min={0}
                                 max={1}
                                 placeholder="Excluded"
-                                className="w-32"
+                                className="w-32 bg-white dark:bg-slate-900"
                                 value={weights[key] ?? ""}
                                 onChange={(e) => setWeights((prev) => ({ ...prev, [key]: e.target.value }))}
                             />
                         </div>
                     ))}
-                </CardContent>
-            </Card>
+                </div>
+            </SectionCard>
 
-            <Card className="border-none shadow-md">
-                <CardContent className="p-6 space-y-4">
+            <SectionCard
+                title="Threshold & Session Locking"
+                description="Set the warning threshold and automated edit-lock window."
+            >
+                <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-4">
-                        <label htmlFor="f-minimum-attendance-percentage" className="text-sm font-medium">Minimum attendance percentage</label>
-                        <Input id="f-minimum-attendance-percentage"
+                        <label htmlFor="f-minimum-attendance-percentage" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                            Minimum attendance percentage
+                        </label>
+                        <Input
+                            id="f-minimum-attendance-percentage"
                             type="number"
                             step="0.01"
-                            className="w-32"
+                            className="w-32 bg-white dark:bg-slate-900"
                             value={threshold}
                             onChange={(e) => setThreshold(e.target.value)}
                         />
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-4">
-                        <label htmlFor="f-auto-lock-after-days-0-never" className="text-sm font-medium">Auto-lock after (days, 0 = never)</label>
-                        <Input id="f-auto-lock-after-days-0-never"
+                        <label htmlFor="f-auto-lock-after-days-0-never" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                            Auto-lock after (days, 0 = never)
+                        </label>
+                        <Input
+                            id="f-auto-lock-after-days-0-never"
                             type="number"
                             min={0}
-                            className="w-32"
+                            className="w-32 bg-white dark:bg-slate-900"
                             value={lockAfterDays}
                             onChange={(e) => setLockAfterDays(e.target.value)}
                         />
                     </div>
-                </CardContent>
-            </Card>
+                </div>
+            </SectionCard>
 
-            <Card className="border-none shadow-md">
-                <CardContent className="p-6 space-y-3">
-                    <div>
-                        <h2 className="font-semibold text-slate-900 dark:text-white">Weekly off days</h2>
-                        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                            The days your school is closed every week. They are not counted as working days for leave, and
-                            leave cannot be taken on them. Tick every day that applies. Changing this does not recalculate
-                            leave that was already approved.
-                        </p>
-                    </div>
+            <SectionCard
+                title="Weekly Off Days"
+                description="The days your school is closed every week. They are not counted as working days for leave."
+            >
+                <div className="space-y-4">
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         {WEEKDAYS.map((day) => {
                             const checked = weeklyOff.includes(day.value);
                             return (
-                                <label key={day.value} className="flex items-center gap-2 text-sm">
+                                <label key={day.value} className="flex items-center gap-2.5 text-sm p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 transition">
                                     <input
                                         type="checkbox"
+                                        className="rounded text-sky-600 focus:ring-sky-500"
                                         checked={checked}
                                         onChange={(e) =>
                                             setWeeklyOff((prev) =>
@@ -161,20 +169,20 @@ function AttendanceSettingsForm() {
                                             )
                                         }
                                     />
-                                    {day.label}
+                                    <span className="font-medium text-slate-700 dark:text-slate-300">{day.label}</span>
                                 </label>
                             );
                         })}
                     </div>
                     {weeklyOff.length >= 7 && (
-                        <p role="alert" className="text-sm text-red-600">
+                        <p role="alert" className="text-sm font-medium text-rose-600">
                             At least one day of the week must be a working day.
                         </p>
                     )}
-                </CardContent>
-            </Card>
+                </div>
+            </SectionCard>
 
-            <div className="flex justify-end">
+            <div className="flex justify-end pt-2">
                 <Button onClick={handleSave} disabled={isPending || weeklyOff.length >= 7} className="gap-2">
                     {isPending && <LoaderCircle className="h-4 w-4 animate-spin" />}
                     Save Settings

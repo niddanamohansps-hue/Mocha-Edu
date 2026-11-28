@@ -45,6 +45,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -215,42 +216,36 @@ export default function FeeStructuresPage() {
     return (
         <div className="space-y-7 max-w-7xl mx-auto pb-24 animate-in fade-in duration-500">
             {/* 1. Senior Executive Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <Receipt className="h-7 w-7 text-sky-600 dark:text-sky-400" />
-                        <span>Fee Structures &amp; Heads Setup</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Configure institutional fee categories, schedule payment slabs, due dates, and term charges
-                    </p>
-                </div>
-
-                {/* Right Action Navigation */}
-                <div className="flex items-center gap-2.5 shrink-0">
-                    <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="h-9 px-3 gap-1.5 text-xs font-semibold border-slate-200 dark:border-slate-800 cursor-pointer shadow-2xs"
-                    >
-                        <Link href="/dashboard/fees/reports">
-                            <TrendingDown className="h-3.5 w-3.5 text-rose-500" />
-                            <span>Defaulters Report</span>
-                        </Link>
-                    </Button>
-                    <Button
-                        asChild
-                        size="sm"
-                        className="gap-1.5"
-                    >
-                        <Link href="/dashboard/fees/collect">
-                            <Coins className="h-3.5 w-3.5" />
-                            <span>Cashier Desk</span>
-                        </Link>
-                    </Button>
-                </div>
-            </div>
+            <PageHeader
+                title="Fee Structures & Heads Setup"
+                subtitle="Configure institutional fee categories, schedule payment slabs, due dates, and term charges"
+                icon={<Receipt className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    <div className="flex items-center gap-2.5 shrink-0">
+                        <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                            className="h-9 px-3 gap-1.5 text-xs font-semibold border-slate-200 dark:border-slate-800 cursor-pointer shadow-2xs"
+                        >
+                            <Link href="/dashboard/fees/reports">
+                                <TrendingDown className="h-3.5 w-3.5 text-rose-500" />
+                                <span>Defaulters Report</span>
+                            </Link>
+                        </Button>
+                        <Button
+                            asChild
+                            size="sm"
+                            className="gap-1.5"
+                        >
+                            <Link href="/dashboard/fees/collect">
+                                <Coins className="h-3.5 w-3.5" />
+                                <span>Cashier Desk</span>
+                            </Link>
+                        </Button>
+                    </div>
+                }
+            />
 
             {/* 2. Top Summary & Academic Session Card */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

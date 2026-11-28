@@ -30,6 +30,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import {
     Select,
     SelectContent,
@@ -186,28 +187,23 @@ export default function StaffLeavesPage() {
     return (
         <div className="space-y-6 pb-12 animate-in fade-in duration-300">
             {/* 1. Executive Header */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <Calendar className="w-7 h-7 text-sky-600 dark:text-sky-400" />
-                        <span>Staff Leave & Faculty Absence Hub</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Faculty leave requests, quota entitlements, pending approver inbox, and timetable substitution coordination
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-2.5 shrink-0">
-                    <Button
-                        onClick={() => setApplyOpen(true)}
-                        size="sm"
-                        className="gap-1.5"
-                    >
-                        <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                        <span>Apply for Leave</span>
-                    </Button>
-                </div>
-            </div>
+            <PageHeader
+                title="Staff Leave & Faculty Absence Hub"
+                subtitle="Faculty leave requests, quota entitlements, pending approver inbox, and timetable substitution coordination"
+                icon={<Calendar className="w-6 h-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    <div className="flex items-center gap-2.5 shrink-0">
+                        <Button
+                            onClick={() => setApplyOpen(true)}
+                            size="sm"
+                            className="gap-1.5"
+                        >
+                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                            <span>Apply for Leave</span>
+                        </Button>
+                    </div>
+                }
+            />
 
             {/* 2. Executive 4-Card Operational Pulse Strip */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">

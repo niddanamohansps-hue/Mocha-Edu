@@ -30,6 +30,7 @@ import { Badge } from "@/components/ui/badge";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
+import { PageHeader } from "@/components/common/PageLayout";
 
 type ReadFilter = "all" | "unread";
 
@@ -110,15 +111,10 @@ export default function NotificationsPage() {
     return (
         <div className="space-y-6 max-w-4xl mx-auto">
             {/* Page Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 dark:border-slate-800 pb-5">
-                <div>
-                    <div className="flex items-center gap-2">
-                        <div className="p-2 rounded-xl bg-sky-600 text-white shadow-sm">
-                            <Inbox className="h-5 w-5" />
-                        </div>
-                        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                            Activity Inbox
-                        </h1>
+            <PageHeader
+                title={
+                    <span className="flex items-center gap-2.5">
+                        Activity Inbox
                         {unreadCount > 0 ? (
                             <Badge className="bg-sky-600 text-white hover:bg-sky-600 text-xs px-2 py-0.5">
                                 {unreadCount} New
@@ -128,51 +124,51 @@ export default function NotificationsPage() {
                                 Caught Up
                             </Badge>
                         )}
-                    </div>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        System dispatches, attendance triggers, payment confirmations, and institutional alerts.
-                    </p>
-                </div>
+                    </span>
+                }
+                description="System dispatches, attendance triggers, payment confirmations, and institutional alerts."
+                icon={<Inbox className="h-5 w-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        {/* Filter Segmented Control */}
+                        <div className="flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200/80 dark:border-slate-700">
+                            <button
+                                type="button"
+                                onClick={() => setFilter("all")}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                                    filter === "all"
+                                        ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
+                                        : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                                }`}
+                            >
+                                All ({allResults.length})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setFilter("unread")}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                                    filter === "unread"
+                                        ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
+                                        : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                                }`}
+                            >
+                                Unread ({unreadCount})
+                            </button>
+                        </div>
 
-                <div className="flex items-center gap-2.5">
-                    {/* Filter Segmented Control */}
-                    <div className="flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200/80 dark:border-slate-700">
-                        <button
-                            type="button"
-                            onClick={() => setFilter("all")}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                                filter === "all"
-                                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
-                                    : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
-                            }`}
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={handleMarkAll}
+                            disabled={markingAll || unreadCount === 0}
+                            className="h-9 text-xs font-medium bg-white dark:bg-slate-800 shadow-sm"
                         >
-                            All ({allResults.length})
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setFilter("unread")}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                                filter === "unread"
-                                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
-                                    : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
-                            }`}
-                        >
-                            Unread ({unreadCount})
-                        </button>
+                            <CheckCheck className="h-3.5 w-3.5 mr-1.5 text-slate-500" />
+                            Mark All Read
+                        </Button>
                     </div>
-
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={handleMarkAll}
-                        disabled={markingAll || unreadCount === 0}
-                        className="h-9 text-xs font-medium bg-white dark:bg-slate-800 shadow-sm"
-                    >
-                        <CheckCheck className="h-3.5 w-3.5 mr-1.5 text-slate-500" />
-                        Mark All Read
-                    </Button>
-                </div>
-            </div>
+                }
+            />
 
             {/* Content Feed */}
             {isLoading ? (

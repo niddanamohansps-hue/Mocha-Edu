@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PhoneCall } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import Unauthorized from "@/components/Unauthorized";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
+import { PageHeader } from "@/components/common/PageLayout";
 import { useFollowUpDesk, useRecordFollowUp, type FollowUpRow } from "@/hooks/useAdmissions";
 import { usePermissions } from "@/providers/PermissionProvider";
 
@@ -33,16 +35,17 @@ function Desk({ canEdit }: { canEdit: boolean }) {
 
     return (
         <div className="max-w-4xl mx-auto space-y-6">
-            <div className="space-y-2">
-                <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Admission follow-ups</h1>
-                <p className="text-slate-500 dark:text-slate-400">
-                    Families who asked about admission and are waiting for a call. Staff with enquiries due also get a reminder each morning.
-                </p>
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
-                Only the enquiries assigned to me
-            </label>
+            <PageHeader
+                title="Admission Follow-ups Desk"
+                description="Families who enquired about admission and are awaiting follow-up calls or counseling sessions."
+                icon={<PhoneCall className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    <label className="flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                        <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} className="rounded" />
+                        Only enquiries assigned to me
+                    </label>
+                }
+            />
 
             {desk.isLoading || !desk.data ? (
                 <LoadingState />

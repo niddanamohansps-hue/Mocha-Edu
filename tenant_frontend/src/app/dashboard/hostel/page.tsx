@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogBody, DialogContent, DialogFooter, ModalHeader } from "@/components/ui/dialog";
 import { StudentPicker } from "@/components/common/StudentPicker";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { LoadingState } from "@/components/feedback/LoadingState";
@@ -43,14 +44,12 @@ export default function HostelPage() {
     const current = hostels.data?.find((h) => h.id === selected) ?? hostels.data?.[0];
 
     return (
-        <div className="space-y-6 p-4 md:p-6">
-            <div>
-                <h1 className="flex items-center gap-2 text-2xl font-bold"><Building2 className="h-6 w-6 text-sky-600" /> Hostel</h1>
-                <p className="mt-1 max-w-3xl text-sm text-slate-500">
-                    Hostels, rooms and which boarder lives where. Give a student a room, move them, or record that they left;
-                    the history is kept. Link a hostel to a fee structure to charge its boarders the hostel fee.
-                </p>
-            </div>
+        <div className="space-y-6">
+            <PageHeader
+                title="Hostel & Boarding Accommodation"
+                subtitle="Hostels, rooms and boarder allocations. Manage room assignments, transfers, vacating records, and boarding fee linkages."
+                icon={<Building2 className="h-6 w-6 text-sky-600" />}
+            />
 
             {canManage && <NewHostelForm />}
 

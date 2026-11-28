@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Award } from "lucide-react";
 import { useIssueCertificate } from "@/hooks/useCertificates";
 import { usePermissions } from "@/providers/PermissionProvider";
 import { CERTIFICATE_TYPE_LABELS, CertificateType, IssueCertificateInput } from "@/types/Certificates";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErrorState } from "@/components/feedback/ErrorState";
+import { PageHeader } from "@/components/common/PageLayout";
 
 const SELECT_CLASS = "w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-transparent px-3 py-2 text-sm";
 
@@ -63,7 +65,11 @@ export default function IssueCertificatePage() {
 
     return (
         <div className="space-y-6 max-w-2xl">
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Issue certificate</h1>
+            <PageHeader
+                title="Issue Certificate"
+                description="Generate signed institutional certificates (transfer, bonafide, character, or service)."
+                icon={<Award className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+            />
             <form onSubmit={submit} className="space-y-5" noValidate>
                 <div className="space-y-2">
                     <Label htmlFor="type">Certificate type</Label>

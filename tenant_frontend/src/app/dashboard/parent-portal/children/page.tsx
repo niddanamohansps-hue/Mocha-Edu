@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import Unauthorized from "@/components/Unauthorized";
+import { PageHeader } from "@/components/common/PageLayout";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -44,21 +45,16 @@ export default function ParentPortalChildrenPage() {
     return (
         <div className="space-y-6">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <Users className="w-6 h-6 text-sky-600 dark:text-sky-400" />
-                        <span>My Enrolled Children</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Overview of all student profiles linked to this parent account.
-                    </p>
-                </div>
-
-                <Badge className="bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/80 text-xs py-1 self-start sm:self-auto">
-                    {children?.length || 0} Child Profile{children?.length === 1 ? "" : "s"} Linked
-                </Badge>
-            </div>
+            <PageHeader
+                title="My Enrolled Children"
+                description="Overview of all student profiles linked to this parent account."
+                icon={<Users className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    <Badge className="bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/80 text-xs py-1">
+                        {children?.length || 0} Child Profile{children?.length === 1 ? "" : "s"} Linked
+                    </Badge>
+                }
+            />
 
             {isLoading ? (
                 <LoadingState className="py-20" />

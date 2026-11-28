@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import Unauthorized from "@/components/Unauthorized";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
+import { PageHeader } from "@/components/common/PageLayout";
+import { FileCheck } from "lucide-react";
 import {
     openDocumentFile,
     useAddDocumentType,
@@ -36,14 +38,12 @@ function Content({ canEdit }: { canEdit: boolean }) {
     const [openStaff, setOpenStaff] = useState<ChecklistRow | null>(null);
 
     return (
-        <div className="max-w-5xl mx-auto space-y-8">
-            <div className="space-y-2">
-                <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Joining documents</h1>
-                <p className="text-slate-500 dark:text-slate-400">
-                    The documents every new staff member must hand in. Hiring someone through Recruitment starts their checklist
-                    from the standard list below.
-                </p>
-            </div>
+        <div className="max-w-5xl mx-auto space-y-6">
+            <PageHeader
+                title="Joining Documents Checklist"
+                subtitle="The documents every new staff member must hand in. Hiring someone through Recruitment starts their checklist from the standard list below."
+                icon={<FileCheck className="h-6 w-6 text-sky-600" />}
+            />
 
             {canEdit && <StandardList />}
 

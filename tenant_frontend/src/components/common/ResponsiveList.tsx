@@ -14,6 +14,8 @@ export interface ResponsiveColumn<T> {
     hideOnMobile?: boolean;
     /** Extra classes for the wide-screen cell (alignment, no-wrap...). */
     className?: string;
+    /** Extra classes for the wide-screen header cell (alignment, width, no-wrap...). */
+    headerClassName?: string;
 }
 
 export interface ResponsiveLeading<T> {
@@ -36,7 +38,10 @@ interface ResponsiveListProps<T> {
     leading?: ResponsiveLeading<T>;
     /** Extra classes for a row / card, e.g. to highlight the selected ones. */
     rowClassName?: (row: T) => string;
+    /** Class name applied to the outer container. */
     className?: string;
+    /** Class name applied to the inner table. */
+    tableClassName?: string;
 }
 
 /**
@@ -45,29 +50,29 @@ interface ResponsiveListProps<T> {
  * pairs, so nothing is cut off or needs sideways scrolling. Both are rendered and CSS chooses which
  * one is visible, so it works on the first paint and without JavaScript measuring the screen.
  */
-export function ResponsiveList<T>({ rows, columns, rowKey, actions, actionsHeader = "Actions", leading, rowClassName, className }: ResponsiveListProps<T>) {
+export function ResponsiveList<T>({ rows, columns, rowKey, actions, actionsHeader = "Actions", leading, rowClassName, className, tableClassName }: ResponsiveListProps<T>) {
     const primary = columns.find((c) => c.primary) ?? columns[0];
     const rest = columns.filter((c) => c !== primary && !c.hideOnMobile);
 
     return (
-        <div className={cn("rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden", className)}>
+        <div className={cn("rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-2xs", className)}>
             {/* Tablet and desktop */}
             <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-sm">
-                    <thead className="bg-slate-50 dark:bg-slate-800/60">
-                        <tr className="text-left text-xs font-semibold text-slate-500 uppercase">
+                <table className={cn("w-full text-sm", tableClassName)}>
+                    <thead className="bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800">
+                        <tr className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
                             {leading && (
-                                <th scope="col" className="px-4 py-3 w-10">
+                                <th scope="col" className="px-4 py-3.5 w-10 whitespace-nowrap">
                                     {leading.header}
                                 </th>
                             )}
                             {columns.map((c) => (
-                                <th key={c.key} scope="col" className="px-4 py-3">
+                                <th key={c.key} scope="col" className={cn("px-4 py-3.5 whitespace-nowrap text-left text-xs font-semibold text-slate-500 uppercase tracking-wider", c.headerClassName)}>
                                     {c.header}
                                 </th>
                             ))}
                             {actions && (
-                                <th scope="col" className="px-4 py-3 text-right">
+                                <th scope="col" className="px-4 py-3.5 text-right whitespace-nowrap text-xs font-semibold text-slate-500 uppercase tracking-wider">
                                     {actionsHeader}
                                 </th>
                             )}
@@ -75,14 +80,14 @@ export function ResponsiveList<T>({ rows, columns, rowKey, actions, actionsHeade
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {rows.map((row, index) => (
-                            <tr key={rowKey(row, index)} className={cn("hover:bg-slate-50/60 dark:hover:bg-slate-800/40", rowClassName?.(row))}>
-                                {leading && <td className="px-4 py-3 align-top">{leading.cell(row)}</td>}
+                            <tr key={rowKey(row, index)} className={cn("hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors", rowClassName?.(row))}>
+                                {leading && <td className="px-4 py-3.5 align-middle">{leading.cell(row)}</td>}
                                 {columns.map((c) => (
-                                    <td key={c.key} className={cn("px-4 py-3 align-top", c.className)}>
+                                    <td key={c.key} className={cn("px-4 py-3.5 align-middle", c.className)}>
                                         {c.cell(row)}
                                     </td>
                                 ))}
-                                {actions && <td className="px-4 py-3 text-right align-top">{actions(row)}</td>}
+                                {actions && <td className="px-4 py-3.5 text-right align-middle whitespace-nowrap">{actions(row)}</td>}
                             </tr>
                         ))}
                     </tbody>

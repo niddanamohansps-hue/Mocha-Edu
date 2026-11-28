@@ -29,6 +29,7 @@ import { usePermissions } from "@/providers/PermissionProvider";
 import { PersonPicker } from "@/components/dashboard/certificates/PersonPicker";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/common/PageLayout";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { ConfirmationDialog } from "@/components/feedback/ConfirmationDialog";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -64,52 +65,46 @@ export default function IdCardsPage() {
             {generatorMode === "single" && <style>{PRINT_CSS}</style>}
 
             {/* 1. Senior Executive Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800 print:hidden">
-                <div>
-                    <div className="flex items-center gap-2 mb-1">
-                        <Link
-                            href="/dashboard/certificates"
-                            className="text-xs text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1 font-semibold"
-                        >
-                            <ArrowLeft className="w-3.5 h-3.5" /> Back to Certificates Registry
-                        </Link>
-                    </div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <CreditCard className="h-7 w-7 text-indigo-600 dark:text-indigo-400" />
-                        <span>Institutional ID Card Studio</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Generate class-wide batch A4 card sheets or single high-security CR80 cards with verification QR codes
-                    </p>
-                </div>
-
-                {/* Generator Mode Switcher */}
-                <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
-                    <button
-                        type="button"
-                        onClick={() => setGeneratorMode("batch")}
-                        className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition cursor-pointer ${
-                            generatorMode === "batch"
-                                ? "bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs font-bold"
-                                : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
-                        }`}
-                    >
-                        <Layers className="w-3.5 h-3.5" />
-                        <span>Class Batch Sheets (A4)</span>
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setGeneratorMode("single")}
-                        className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition cursor-pointer ${
-                            generatorMode === "single"
-                                ? "bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs font-bold"
-                                : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
-                        }`}
-                    >
-                        <CreditCard className="w-3.5 h-3.5" />
-                        <span>Single Card Studio</span>
-                    </button>
-                </div>
+            <div className="print:hidden">
+                <Link
+                    href="/dashboard/certificates"
+                    className="text-xs text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 font-semibold mb-2"
+                >
+                    <ArrowLeft className="w-3.5 h-3.5" /> Back to Certificates Registry
+                </Link>
+                <PageHeader
+                    title="Institutional ID Card Studio"
+                    subtitle="Generate class-wide batch A4 card sheets or single high-security CR80 cards with verification QR codes"
+                    icon={<CreditCard className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                    action={
+                        <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setGeneratorMode("batch")}
+                                className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                                    generatorMode === "batch"
+                                        ? "bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-2xs font-bold"
+                                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                                }`}
+                            >
+                                <Layers className="w-3.5 h-3.5" />
+                                <span>Class Batch Sheets (A4)</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setGeneratorMode("single")}
+                                className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                                    generatorMode === "single"
+                                        ? "bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-2xs font-bold"
+                                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                                }`}
+                            >
+                                <CreditCard className="w-3.5 h-3.5" />
+                                <span>Single Card Studio</span>
+                            </button>
+                        </div>
+                    }
+                />
             </div>
 
             {/* BATCH GENERATOR MODE */}

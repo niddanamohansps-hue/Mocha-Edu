@@ -36,6 +36,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -94,41 +95,36 @@ function OutstandingReportContent() {
     return (
         <div className="space-y-7 max-w-7xl mx-auto pb-24 animate-in fade-in duration-500">
             {/* 1. Senior Executive Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <TrendingDown className="h-7 w-7 text-rose-600 dark:text-rose-400" />
-                        <span>Student Fee Defaulters &amp; Overdue Dues</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Identify students with active outstanding balances, monitor unpaid fee heads, and trigger collections
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-2.5 shrink-0">
-                    <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="h-9 px-3 gap-1.5 text-xs font-semibold border-slate-200 dark:border-slate-800 cursor-pointer shadow-2xs"
-                    >
-                        <Link href="/dashboard/fees/structures">
-                            <Receipt className="h-3.5 w-3.5 text-slate-500" />
-                            <span>Fee Slabs Setup</span>
-                        </Link>
-                    </Button>
-                    <Button
-                        asChild
-                        size="sm"
-                        className="gap-1.5"
-                    >
-                        <Link href="/dashboard/fees/collect">
-                            <Coins className="h-3.5 w-3.5" />
-                            <span>Cashier Collection Desk</span>
-                        </Link>
-                    </Button>
-                </div>
-            </div>
+            <PageHeader
+                title="Student Fee Defaulters & Overdue Dues"
+                subtitle="Identify students with active outstanding balances, monitor unpaid fee heads, and trigger collections"
+                icon={<TrendingDown className="h-6 w-6 text-rose-600 dark:text-rose-400" />}
+                action={
+                    <div className="flex items-center gap-2.5 shrink-0">
+                        <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                            className="h-9 px-3 gap-1.5 text-xs font-semibold border-slate-200 dark:border-slate-800 cursor-pointer shadow-2xs"
+                        >
+                            <Link href="/dashboard/fees/structures">
+                                <Receipt className="h-3.5 w-3.5 text-slate-500" />
+                                <span>Fee Slabs Setup</span>
+                            </Link>
+                        </Button>
+                        <Button
+                            asChild
+                            size="sm"
+                            className="gap-1.5"
+                        >
+                            <Link href="/dashboard/fees/collect">
+                                <Coins className="h-3.5 w-3.5" />
+                                <span>Cashier Collection Desk</span>
+                            </Link>
+                        </Button>
+                    </div>
+                }
+            />
 
             {/* 2. Executive Financial Pulse Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

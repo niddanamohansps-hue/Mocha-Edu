@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { MaterialCard } from "@/components/dashboard/course-content/MaterialCard";
+import { PageHeader } from "@/components/common/PageLayout";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -58,17 +59,11 @@ export default function StudyMaterialsPage() {
     return (
         <div className="space-y-6 pb-12 animate-in fade-in duration-300">
             {/* 1. Executive Header */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <BookOpen className="w-7 h-7 text-sky-600 dark:text-sky-400" />
-                        <span>Study Materials & Digital Library</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Access course lecture notes, syllabus handouts, curated reading documents, and multimedia learning resources
-                    </p>
-                </div>
-            </div>
+            <PageHeader
+                title="Study Materials & Digital Library"
+                subtitle="Access course lecture notes, syllabus handouts, curated reading documents, and multimedia learning resources"
+                icon={<BookOpen className="w-6 h-6 text-sky-600 dark:text-sky-400" />}
+            />
 
             {/* 2. Executive 4-Card Operational Pulse Strip */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">

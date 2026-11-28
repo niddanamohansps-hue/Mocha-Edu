@@ -22,6 +22,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import ChildSwitcher from "@/components/parent-portal/ChildSwitcher";
 import { LoadingState } from "@/components/feedback/LoadingState";
@@ -68,25 +69,20 @@ function ParentPortalTimetablePageContent() {
     return (
         <div className="space-y-6">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <Clock className="w-6 h-6 text-sky-600 dark:text-sky-400" />
-                        <span>Class Timetable Schedule</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Weekly period distribution, allocated subject teachers, and classroom locations.
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-3 self-start sm:self-auto">
-                    <ChildSwitcher
-                        childOptions={children || []}
-                        selectedId={effectiveChildId}
-                        onChange={setSelectedChildId}
-                    />
-                </div>
-            </div>
+            <PageHeader
+                title="Class Timetable Schedule"
+                description="Weekly period distribution, allocated subject teachers, and classroom locations."
+                icon={<Clock className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    <div className="flex items-center gap-3">
+                        <ChildSwitcher
+                            childOptions={children || []}
+                            selectedId={effectiveChildId}
+                            onChange={setSelectedChildId}
+                        />
+                    </div>
+                }
+            />
 
             {/* Filter Pills Bar */}
             {data && data.results.length > 0 && (

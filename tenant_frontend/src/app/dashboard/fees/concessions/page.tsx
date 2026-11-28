@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import { StudentPicker } from "@/components/common/StudentPicker";
 import Unauthorized from "@/components/Unauthorized";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -43,17 +44,12 @@ export default function ConcessionsPage() {
     if (!canManage && !can("view_fees")) return <Unauthorized />;
 
     return (
-        <div className="space-y-8 p-4 md:p-6">
-            <div>
-                <h1 className="text-2xl font-bold flex items-center gap-2">
-                    <BadgePercent className="h-6 w-6 text-sky-600" /> Concessions &amp; Scholarships
-                </h1>
-                <p className="mt-1 max-w-3xl text-sm text-slate-500">
-                    Set up the concessions your school gives, such as a sibling discount or a merit scholarship, then give them to
-                    students. A concession is taken off automatically when a fee structure is charged to the student&apos;s class.
-                    Fees already charged keep their amounts.
-                </p>
-            </div>
+        <div className="space-y-6">
+            <PageHeader
+                title="Concessions & Scholarships"
+                subtitle="Set up the concessions your school gives (e.g. sibling discount, merit scholarship) and grant them to students."
+                icon={<BadgePercent className="h-6 w-6 text-sky-600" />}
+            />
 
             <section className="space-y-3">
                 <h2 className="text-lg font-semibold">Concession types</h2>

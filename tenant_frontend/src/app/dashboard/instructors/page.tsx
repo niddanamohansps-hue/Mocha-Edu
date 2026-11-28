@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { UserPlus, ArrowRight } from "lucide-react";
+import { UserPlus, ArrowRight, GraduationCap } from "lucide-react";
 import { useInstructors } from "@/hooks/useStaff";
+import { PageHeader } from "@/components/common/PageLayout";
 import {
     Table,
     TableBody,
@@ -47,16 +48,11 @@ export default function FacultyDirectoryPage() {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-wrap justify-between gap-2 items-center">
-                <div>
-                    <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                        Faculty Directory
-                    </h1>
-                    <p className="text-lg text-slate-600 dark:text-slate-400 mt-2">
-                        Manage your teaching staff and instructors
-                    </p>
-                </div>
-            </div>
+            <PageHeader
+                title="Faculty Directory"
+                description="Manage your teaching staff and academic instructors."
+                icon={<GraduationCap className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+            />
 
             <TableShell
                 footer={

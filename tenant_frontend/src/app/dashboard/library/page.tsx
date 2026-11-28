@@ -40,6 +40,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import { Pagination } from "@/components/ui/pagination";
 import { ConfirmationDialog } from "@/components/feedback/ConfirmationDialog";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -157,52 +158,47 @@ export default function LibraryBooksPage() {
     return (
         <div className="space-y-6 max-w-7xl mx-auto pb-24 animate-in fade-in duration-500">
             {/* 1. Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <Library className="h-7 w-7 text-indigo-600 dark:text-indigo-400" />
-                        <span>Library Catalog &amp; Book Inventory</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Catalog of library books, accession barcodes, shelf coordinates, and copy availability
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-2.5 shrink-0">
-                    <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="h-9 px-3 gap-1.5 text-xs font-semibold border-slate-200 dark:border-slate-800 cursor-pointer shadow-2xs"
-                    >
-                        <Link href="/dashboard/library/loans">
-                            <Clock className="h-3.5 w-3.5 text-slate-500" />
-                            <span>Circulation Loans</span>
-                        </Link>
-                    </Button>
-                    <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="h-9 px-3 gap-1.5 text-xs font-semibold border-slate-200 dark:border-slate-800 cursor-pointer shadow-2xs"
-                    >
-                        <Link href="/dashboard/library/fines">
-                            <Coins className="h-3.5 w-3.5 text-amber-500" />
-                            <span>Fine Registry</span>
-                        </Link>
-                    </Button>
-                    {canEdit && (
+            <PageHeader
+                title="Library Catalog & Book Inventory"
+                subtitle="Catalog of library books, accession barcodes, shelf coordinates, and copy availability"
+                icon={<Library className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    <div className="flex items-center gap-2.5 shrink-0">
                         <Button
-                            onClick={() => setEditing(null)}
+                            asChild
+                            variant="outline"
                             size="sm"
-                            className="h-9 px-4 gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs rounded-lg shadow-sm cursor-pointer transition active:scale-95"
+                            className="h-9 px-3 gap-1.5 text-xs font-semibold border-slate-200 dark:border-slate-800 cursor-pointer shadow-2xs"
                         >
-                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                            <span>Add New Book</span>
+                            <Link href="/dashboard/library/loans">
+                                <Clock className="h-3.5 w-3.5 text-slate-500" />
+                                <span>Circulation Loans</span>
+                            </Link>
                         </Button>
-                    )}
-                </div>
-            </div>
+                        <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                            className="h-9 px-3 gap-1.5 text-xs font-semibold border-slate-200 dark:border-slate-800 cursor-pointer shadow-2xs"
+                        >
+                            <Link href="/dashboard/library/fines">
+                                <Coins className="h-3.5 w-3.5 text-amber-500" />
+                                <span>Fine Registry</span>
+                            </Link>
+                        </Button>
+                        {canEdit && (
+                            <Button
+                                onClick={() => setEditing(null)}
+                                size="sm"
+                                className="gap-1.5"
+                            >
+                                <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                                <span>Add New Book</span>
+                            </Button>
+                        )}
+                    </div>
+                }
+            />
 
             {/* 2. Library Circulation Pulse Strip */}
             <LibraryPulseMetrics />

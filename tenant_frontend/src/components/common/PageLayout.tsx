@@ -95,10 +95,10 @@ export function FilterBar({
 /** What to show when a list is empty: say what the page is for and what to do next. */
 export function EmptyHint({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
     return (
-        <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 px-6 py-12 text-center space-y-3">
-            <p className="font-semibold text-slate-700 dark:text-slate-200">{title}</p>
-            {hint && <p className="text-sm text-slate-500 max-w-md mx-auto">{hint}</p>}
-            {action && <div className="pt-1 flex justify-center">{action}</div>}
+        <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 px-6 py-12 text-center space-y-3">
+            <p className="font-semibold text-slate-800 dark:text-slate-200 text-sm sm:text-base">{title}</p>
+            {hint && <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">{hint}</p>}
+            {action && <div className="pt-2 flex justify-center">{action}</div>}
         </div>
     );
 }

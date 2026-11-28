@@ -34,6 +34,7 @@ import {
 } from "@/types/Promotion";
 import { usePermissions } from "@/providers/PermissionProvider";
 import { useAcademicYear } from "@/providers/AcademicYearProvider";
+import { PageHeader } from "@/components/common/PageLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -247,30 +248,24 @@ function PromotionDeskContent() {
     return (
         <div className="space-y-7 max-w-7xl mx-auto pb-24 animate-in fade-in duration-500">
             {/* 1. Senior Executive Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <GraduationCap className="h-7 w-7 text-sky-600 dark:text-sky-400" />
-                        <span>Student Promotion &amp; Progression Desk</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Batch promote students, advance academic cohorts, allocate sections, or process year-end transfers
-                    </p>
-                </div>
-
-                {/* Status Counter Pill */}
-                {candidates && candidates.length > 0 && (
-                    <div className="flex items-center gap-2 shrink-0">
-                        <Badge
-                            variant="outline"
-                            className="h-8 px-3 gap-1.5 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs font-semibold shadow-2xs"
-                        >
-                            <Users className="h-3.5 w-3.5 text-sky-600" />
-                            <span>{candidates.length} Cohort Candidates</span>
-                        </Badge>
-                    </div>
-                )}
-            </div>
+            <PageHeader
+                title="Student Promotion & Progression Desk"
+                description="Batch promote students, advance academic cohorts, allocate sections, or process year-end transfers."
+                icon={<GraduationCap className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    candidates && candidates.length > 0 ? (
+                        <div className="flex items-center gap-2 shrink-0">
+                            <Badge
+                                variant="outline"
+                                className="h-8 px-3 gap-1.5 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs font-semibold shadow-2xs"
+                            >
+                                <Users className="h-3.5 w-3.5 text-sky-600" />
+                                <span>{candidates.length} Cohort Candidates</span>
+                            </Badge>
+                        </div>
+                    ) : undefined
+                }
+            />
 
             {/* 2. Directional Progression Pipeline Stepper Card */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-2xs space-y-4">

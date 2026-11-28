@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { GraduationCap } from "lucide-react";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import ChildSwitcher from "@/components/parent-portal/ChildSwitcher";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -24,17 +26,18 @@ function ParentExamsContent() {
 
     return (
         <div className="max-w-4xl mx-auto space-y-6">
-            <div className="space-y-2 no-print">
-                <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Exams and admit card</h1>
-                <p className="text-slate-500 dark:text-slate-400">
-                    Your child&apos;s date sheet and admit card, once the school has announced them.
-                </p>
-            </div>
             <div className="no-print">
-                <ChildSwitcher
-                    childOptions={children || []}
-                    selectedId={childId}
-                    onChange={(id) => { setChildId(id); setChosen(""); }}
+                <PageHeader
+                    title="Exams & Admit Card"
+                    description="Your child's date sheet and admit card, once the school has announced them."
+                    icon={<GraduationCap className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                    actions={
+                        <ChildSwitcher
+                            childOptions={children || []}
+                            selectedId={childId}
+                            onChange={(id) => { setChildId(id); setChosen(""); }}
+                        />
+                    }
                 />
             </div>
             {!childId ? (

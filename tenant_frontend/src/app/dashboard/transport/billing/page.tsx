@@ -30,6 +30,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import { Pagination } from "@/components/ui/pagination";
 import { ConfirmationDialog } from "@/components/feedback/ConfirmationDialog";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -80,21 +81,16 @@ export default function TransportBillingPage() {
     return (
         <div className="space-y-6 pb-12 animate-in fade-in duration-300">
             {/* 1. Executive Header */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <Receipt className="w-7 h-7 text-sky-600 dark:text-sky-400" />
-                        <span>Monthly Transport Billing Desk</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Batch recurring transport fee generation, invoice synchronization, and monthly student fee schedules
-                    </p>
-                </div>
-
-                <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-xs py-1 px-3">
-                    Active Month: {formatMonthLabel(month)}
-                </Badge>
-            </div>
+            <PageHeader
+                title="Monthly Transport Billing Desk"
+                subtitle="Batch recurring transport fee generation, invoice synchronization, and monthly student fee schedules"
+                icon={<Receipt className="w-6 h-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-xs py-1 px-3">
+                        Active Month: {formatMonthLabel(month)}
+                    </Badge>
+                }
+            />
 
             {/* 2. Billing Batch Action Card */}
             {canBill && (

@@ -48,6 +48,7 @@ import {
     Shield,
 } from "lucide-react";
 import Unauthorized from "@/components/Unauthorized";
+import { PageHeader } from "@/components/common/PageLayout";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -161,40 +162,34 @@ function ParentsPageContent() {
     return (
         <div className="space-y-5 max-w-7xl mx-auto pb-12 animate-in fade-in duration-500">
             {/* 1. Senior Executive Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <Users className="h-7 w-7 text-sky-600 dark:text-sky-400" />
-                        <span>Parents & Guardians</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Manage family profiles, contact channels, portal logins, and student linkages for <span className="font-semibold text-slate-700 dark:text-slate-300">{totalCount} parent records</span>
-                    </p>
-                </div>
-
-                {/* Right Action Strip */}
-                <div className="flex items-center gap-2.5 shrink-0">
-                    <Button
-                        onClick={() => router.push("/dashboard/portal-access/parents")}
-                        variant="outline"
-                        size="sm"
-                        className="gap-1.5"
-                    >
-                        <Lock className="h-3.5 w-3.5 text-slate-500" />
-                        <span>Portal Activation</span>
-                    </Button>
-                    {canAdd && (
+            <PageHeader
+                title="Parents & Guardians Directory"
+                description={`Manage family profiles, contact channels, portal logins, and student linkages for ${totalCount} parent records.`}
+                icon={<Users className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    <div className="flex items-center gap-2.5 shrink-0">
                         <Button
-                            onClick={() => setIsCreateOpen(true)}
+                            onClick={() => router.push("/dashboard/portal-access/parents")}
+                            variant="outline"
                             size="sm"
                             className="gap-1.5"
                         >
-                            <UserPlus className="h-3.5 w-3.5 stroke-[2.5]" />
-                            <span>Add Parent</span>
+                            <Lock className="h-3.5 w-3.5 text-slate-500" />
+                            <span>Portal Activation</span>
                         </Button>
-                    )}
-                </div>
-            </div>
+                        {canAdd && (
+                            <Button
+                                onClick={() => setIsCreateOpen(true)}
+                                size="sm"
+                                className="gap-1.5 bg-sky-600 hover:bg-sky-500 text-white shadow-2xs"
+                            >
+                                <UserPlus className="h-3.5 w-3.5 stroke-[2.5]" />
+                                <span>Add Parent</span>
+                            </Button>
+                        )}
+                    </div>
+                }
+            />
 
             {/* 2. Quick Segmentation Tabs */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">

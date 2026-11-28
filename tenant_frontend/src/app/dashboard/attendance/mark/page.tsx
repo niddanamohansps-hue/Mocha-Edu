@@ -50,6 +50,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -287,39 +288,33 @@ export default function MarkAttendancePage() {
     return (
         <div className="space-y-6 max-w-7xl mx-auto pb-24 animate-in fade-in duration-500">
             {/* 1. Senior Executive Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <CheckCircle2 className="h-7 w-7 text-emerald-600 dark:text-emerald-400" />
-                        <span>Classroom Attendance Desk</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Daily roll-call registry, real-time presence pulse, and exception tracking across academic sections
-                    </p>
-                </div>
-
-                {/* Session Status Pill */}
-                {sectionId && roster && (
-                    <div className="flex items-center gap-2 shrink-0">
-                        {isLocked ? (
-                            <Badge variant="outline" className="h-8 px-3 gap-1.5 border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-xs font-semibold">
-                                <Lock className="h-3.5 w-3.5 text-amber-600" />
-                                Session Locked
-                            </Badge>
-                        ) : alreadySubmitted ? (
-                            <Badge variant="outline" className="h-8 px-3 gap-1.5 border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
-                                <CheckCheck className="h-3.5 w-3.5 text-emerald-600" />
-                                Recorded (Editable)
-                            </Badge>
-                        ) : (
-                            <Badge variant="outline" className="h-8 px-3 gap-1.5 border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 text-xs font-semibold">
-                                <Sparkles className="h-3.5 w-3.5 text-sky-600" />
-                                New Registry
-                            </Badge>
-                        )}
-                    </div>
-                )}
-            </div>
+            <PageHeader
+                title="Classroom Attendance Desk"
+                subtitle="Daily roll-call registry, real-time presence pulse, and exception tracking across academic sections"
+                icon={<CheckCircle2 className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />}
+                action={
+                    sectionId && roster ? (
+                        <div className="flex items-center gap-2 shrink-0">
+                            {isLocked ? (
+                                <Badge variant="outline" className="h-8 px-3 gap-1.5 border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-xs font-semibold">
+                                    <Lock className="h-3.5 w-3.5 text-amber-600" />
+                                    Session Locked
+                                </Badge>
+                            ) : alreadySubmitted ? (
+                                <Badge variant="outline" className="h-8 px-3 gap-1.5 border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
+                                    <CheckCheck className="h-3.5 w-3.5 text-emerald-600" />
+                                    Recorded (Editable)
+                                </Badge>
+                            ) : (
+                                <Badge variant="outline" className="h-8 px-3 gap-1.5 border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 text-xs font-semibold">
+                                    <Sparkles className="h-3.5 w-3.5 text-sky-600" />
+                                    New Registry
+                                </Badge>
+                            )}
+                        </div>
+                    ) : undefined
+                }
+            />
 
             {/* 2. Control Card: Section & Date Selectors */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-2xs space-y-4">

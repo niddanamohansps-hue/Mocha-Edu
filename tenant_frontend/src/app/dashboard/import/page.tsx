@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import {
     Table,
     TableBody,
@@ -607,24 +608,16 @@ export default function ImportPage() {
     return (
         <div className="space-y-6 max-w-6xl">
             {/* Header Title Section */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 dark:border-slate-800 pb-5">
-                <div>
-                    <div className="flex items-center gap-2">
-                        <div className="p-2 rounded-xl bg-sky-600 text-white shadow-sm">
-                            <FileSpreadsheet className="h-5 w-5" />
-                        </div>
-                        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                            Data Ingestion Studio
-                        </h1>
-                        <Badge variant="outline" className="border-sky-300 dark:border-sky-800 text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/50 text-xs">
-                            Bulk Loader
-                        </Badge>
-                    </div>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        High-speed bulk import for students, faculty records, and legacy opening fee ledger balances from Excel spreadsheets.
-                    </p>
-                </div>
-            </div>
+            <PageHeader
+                title="Data Ingestion Studio"
+                subtitle="High-speed bulk import for students, faculty records, and legacy opening fee ledger balances from Excel spreadsheets."
+                icon={<FileSpreadsheet className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    <Badge variant="outline" className="border-sky-300 dark:border-sky-800 text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/50 text-xs">
+                        Bulk Loader
+                    </Badge>
+                }
+            />
 
             {/* Ingestion Stream Selector Pills */}
             <div className="flex flex-wrap gap-2 border-b border-slate-200/80 dark:border-slate-800 pb-3">

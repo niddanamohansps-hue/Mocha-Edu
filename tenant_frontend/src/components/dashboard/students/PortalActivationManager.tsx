@@ -4,9 +4,10 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePermissions } from "@/providers/PermissionProvider";
 import Unauthorized from "@/components/Unauthorized";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, KeyRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePendingCredentials } from "@/hooks/useStudents";
+import { PageHeader } from "@/components/common/PageLayout";
 
 import ActivationTab from "./portal-activation/ActivationTab";
 import DistributionTab from "./portal-activation/DistributionTab";
@@ -29,16 +30,11 @@ export default function PortalActivationManager() {
     return (
         <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20">
             {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="space-y-1">
-                    <h1 className="text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
-                        Portal Activation
-                    </h1>
-                    <p className="text-lg cursor-pointer text-slate-500 dark:text-slate-400">
-                        Manage student identities and portal entry credentials.
-                    </p>
-                </div>
-            </div>
+            <PageHeader
+                title="Student Portal Access"
+                description="Manage student identities and portal entry credentials."
+                icon={<KeyRound className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+            />
 
             {/* Custom Tabs */}
             <div className="flex p-1 bg-slate-100 dark:bg-slate-800/50 rounded-2xl w-fit">

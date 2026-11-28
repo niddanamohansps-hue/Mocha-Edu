@@ -123,7 +123,7 @@ export function SidebarItem({
                         type="button"
                         onClick={handleClick}
                         className={cn(
-                            "w-10 h-10 mx-auto rounded-lg flex items-center justify-center transition-all duration-150 relative group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500",
+                            "w-10 h-10 mx-auto rounded-lg flex items-center justify-center transition-all duration-150 relative group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 dark:focus-visible:ring-sky-400 focus-visible:ring-offset-1 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-900",
                             isActive || (hasChildren && isChildActive)
                                 ? "bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400 font-semibold shadow-2xs"
                                 : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-800/80"
@@ -159,7 +159,7 @@ export function SidebarItem({
                 type="button"
                 onClick={handleClick}
                 className={cn(
-                    "w-full flex items-center transition-all duration-150 ease-out group relative cursor-pointer select-none text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500",
+                    "w-full flex items-center transition-all duration-150 ease-out group relative cursor-pointer select-none text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 dark:focus-visible:ring-sky-400 focus-visible:ring-offset-1 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-900",
                     // Top level item
                     isTopLevel && "gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium",
                     // Sub-group cluster header (e.g. Examinations -> Setup & Rules)

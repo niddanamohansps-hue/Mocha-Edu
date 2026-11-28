@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { ConfirmationDialog } from "@/components/feedback/ConfirmationDialog";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/common/PageLayout";
 
 export default function InstructorDetailPage() {
     const params = useParams();
@@ -59,40 +60,23 @@ export default function InstructorDetailPage() {
     return (
         <div className="space-y-6">
             {/* Header Area */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => router.back()}
-                        className="rounded-full hover:bg-slate-100"
-                    >
-                        <ChevronLeft className="h-5 w-5" />
-                    </Button>
-                    <div>
-                        <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                            {fullName}
-                        </h1>
-                        <p className="text-muted-foreground flex items-center gap-2 font-medium">
-                            <Award className="h-4 w-4 text-indigo-500" />
-                            {instructor.staff_member.designation} • {instructor.specialization}
-                        </p>
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                    {canDelete && (
+            <PageHeader
+                title={fullName}
+                description={`${instructor.staff_member.designation} • ${instructor.specialization}`}
+                icon={<Award className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    canDelete ? (
                         <Button
                             variant="destructive"
-                            className="gap-2 bg-red-500 hover:bg-red-600"
+                            className="gap-2 shadow-xs"
                             onClick={() => setShowDeleteDialog(true)}
                         >
                             <Trash2 className="h-4 w-4" />
                             Delete Instructor
                         </Button>
-                    )}
-                </div>
-            </div>
+                    ) : undefined
+                }
+            />
 
             {/* Quick Stats/ID Bar */}
             <div className="flex flex-wrap gap-4 p-4 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl">

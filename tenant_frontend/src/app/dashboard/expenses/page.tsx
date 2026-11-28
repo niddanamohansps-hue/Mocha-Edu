@@ -61,6 +61,7 @@ import {
     TableCellAction,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 
 export default function ExpensesPage() {
     const { can } = usePermissions();
@@ -264,47 +265,48 @@ export default function ExpensesPage() {
     };
 
     return (
-        <div className="p-6 max-w-7xl mx-auto space-y-6">
+        <div className="space-y-6">
             {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2.5">
-                        <Wallet className="h-7 w-7 text-indigo-600 dark:text-indigo-400" />
-                        Expenses & School Cashbook
-                    </h1>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Daily cash drawer reconciliation, operational expense vouchers, and cost center reports.
-                    </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                    {can("record_expenses") && (
-                        <>
-                            <button
-                                onClick={() => setIsExpenseModalOpen(true)}
-                                className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg shadow-sm transition-colors cursor-pointer"
-                            >
-                                <Plus className="h-4 w-4" />
-                                Record Expense
-                            </button>
-                            <button
-                                onClick={() => setIsCashEntryModalOpen(true)}
-                                className="inline-flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium rounded-lg shadow-sm hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                            >
-                                <ArrowDownRight className="h-4 w-4 text-emerald-600" />
-                                Cash Entry / Transfer
-                            </button>
-                        </>
-                    )}
-                    <button
-                        onClick={handleExportCsv}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-sm font-medium rounded-lg transition-colors cursor-pointer"
-                        title="Download CSV for CA / Auditor"
-                    >
-                        <Download className="h-4 w-4" />
-                        Export
-                    </button>
-                </div>
-            </div>
+            <PageHeader
+                title="Expenses & School Cashbook"
+                subtitle="Daily cash drawer reconciliation, operational expense vouchers, and cost center reports."
+                icon={<Wallet className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        {can("record_expenses") && (
+                            <>
+                                <Button
+                                    onClick={() => setIsExpenseModalOpen(true)}
+                                    size="sm"
+                                    className="gap-1.5"
+                                >
+                                    <Plus className="h-4 w-4" />
+                                    <span>Record Expense</span>
+                                </Button>
+                                <Button
+                                    onClick={() => setIsCashEntryModalOpen(true)}
+                                    variant="outline"
+                                    size="sm"
+                                    className="gap-1.5"
+                                >
+                                    <ArrowDownRight className="h-4 w-4 text-emerald-600" />
+                                    <span>Cash Entry / Transfer</span>
+                                </Button>
+                            </>
+                        )}
+                        <Button
+                            onClick={handleExportCsv}
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5"
+                            title="Download CSV for CA / Auditor"
+                        >
+                            <Download className="h-4 w-4" />
+                            <span>Export</span>
+                        </Button>
+                    </div>
+                }
+            />
 
             {/* Navigation Tabs */}
             <div className="flex border-b border-slate-200 dark:border-slate-800 space-x-8">

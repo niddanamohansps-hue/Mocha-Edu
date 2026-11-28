@@ -41,6 +41,7 @@ import {
     TableCellAction,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import { Pagination } from "@/components/ui/pagination";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { LoadingState } from "@/components/feedback/LoadingState";
@@ -131,31 +132,26 @@ function StockPageContent() {
     return (
         <div className="space-y-6 pb-12 animate-in fade-in duration-300">
             {/* 1. Executive Header */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <Package className="w-7 h-7 text-sky-600 dark:text-sky-400" />
-                        <span>Institutional Inventory & Consumable Stock</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Campus supplies inventory, warehouse room levels, low-stock reorder thresholds, and stock allocation actions
-                    </p>
-                </div>
-
-                {canManage && (
-                    <Button
-                        onClick={() => {
-                            setDialogItem(null);
-                            setItemDialogOpen(true);
-                        }}
-                        size="sm"
-                        className="h-9 px-4 gap-1.5 bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs rounded-lg shadow-sm cursor-pointer transition active:scale-95 shrink-0"
-                    >
-                        <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                        <span>Add Stock Item</span>
-                    </Button>
-                )}
-            </div>
+            <PageHeader
+                title="Institutional Inventory & Consumable Stock"
+                subtitle="Campus supplies inventory, warehouse room levels, low-stock reorder thresholds, and stock allocation actions"
+                icon={<Package className="w-6 h-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    canManage ? (
+                        <Button
+                            onClick={() => {
+                                setDialogItem(null);
+                                setItemDialogOpen(true);
+                            }}
+                            size="sm"
+                            className="gap-1.5"
+                        >
+                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                            <span>Add Stock Item</span>
+                        </Button>
+                    ) : undefined
+                }
+            />
 
             {/* 2. Executive 4-Card Operational Pulse Strip */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">

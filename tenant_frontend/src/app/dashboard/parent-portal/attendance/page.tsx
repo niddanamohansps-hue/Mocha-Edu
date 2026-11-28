@@ -26,6 +26,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import Unauthorized from "@/components/Unauthorized";
 import ChildSwitcher from "@/components/parent-portal/ChildSwitcher";
 import { LoadingState } from "@/components/feedback/LoadingState";
@@ -94,25 +95,20 @@ export default function ParentPortalAttendancePage() {
     return (
         <div className="space-y-6">
             {/* Header & Controls */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <CalendarCheck className="w-6 h-6 text-sky-600 dark:text-sky-400" />
-                        <span>Child Attendance Ledger</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Detailed attendance logs, daily punch timestamps, and cumulative attendance percentage.
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-3 self-start sm:self-auto">
-                    <ChildSwitcher
-                        childOptions={children || []}
-                        selectedId={effectiveChildId}
-                        onChange={setSelectedChildId}
-                    />
-                </div>
-            </div>
+            <PageHeader
+                title="Child Attendance Ledger"
+                description="Detailed attendance logs, daily punch timestamps, and cumulative attendance percentage."
+                icon={<CalendarCheck className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                actions={
+                    <div className="flex items-center gap-3">
+                        <ChildSwitcher
+                            childOptions={children || []}
+                            selectedId={effectiveChildId}
+                            onChange={setSelectedChildId}
+                        />
+                    </div>
+                }
+            />
 
             {/* Date Filters Bar */}
             <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">

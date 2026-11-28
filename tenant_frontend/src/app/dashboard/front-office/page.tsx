@@ -54,6 +54,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import { StudentPicker } from "@/components/common/StudentPicker";
 import type { Student } from "@/hooks/useStudents";
 import { Avatar } from "@/components/ui/avatar";
@@ -257,52 +258,48 @@ export default function FrontOfficePage() {
     };
 
     return (
-        <div className="p-6 max-w-7xl mx-auto space-y-6">
+        <div className="space-y-6">
             {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2.5">
-                        <ShieldCheck className="h-7 w-7 text-sky-600 dark:text-sky-400" />
-                        Front Office & Visitor Management
-                    </h1>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Campus entrance gate log, visitor badges, student early exit passes, and courier tracking.
-                    </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                    {can("manage_visitors") && (
-                        <Button
-                            onClick={() => setIsVisitorModalOpen(true)}
-                            size="sm"
-                            className="gap-1.5"
-                        >
-                            <Plus className="h-4 w-4" />
-                            <span>Check In Visitor</span>
-                        </Button>
-                    )}
-                    {can("issue_gate_pass") && (
-                        <Button
-                            onClick={() => setIsGatePassModalOpen(true)}
-                            size="sm"
-                            className="gap-1.5 bg-amber-600 hover:bg-amber-500 text-white"
-                        >
-                            <LogOut className="h-4 w-4" />
-                            <span>Issue Gate Pass</span>
-                        </Button>
-                    )}
-                    {can("manage_postal_records") && (
-                        <Button
-                            onClick={() => setIsPostalModalOpen(true)}
-                            variant="outline"
-                            size="sm"
-                            className="gap-1.5"
-                        >
-                            <Mail className="h-4 w-4" />
-                            <span>Log Courier</span>
-                        </Button>
-                    )}
-                </div>
-            </div>
+            <PageHeader
+                title="Front Office & Visitor Management"
+                subtitle="Campus entrance gate log, visitor badges, student early exit passes, and courier tracking."
+                icon={<ShieldCheck className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        {can("manage_visitors") && (
+                            <Button
+                                onClick={() => setIsVisitorModalOpen(true)}
+                                size="sm"
+                                className="gap-1.5"
+                            >
+                                <Plus className="h-4 w-4" />
+                                <span>Check In Visitor</span>
+                            </Button>
+                        )}
+                        {can("issue_gate_pass") && (
+                            <Button
+                                onClick={() => setIsGatePassModalOpen(true)}
+                                size="sm"
+                                className="gap-1.5 bg-amber-600 hover:bg-amber-500 text-white"
+                            >
+                                <LogOut className="h-4 w-4" />
+                                <span>Issue Gate Pass</span>
+                            </Button>
+                        )}
+                        {can("manage_postal_records") && (
+                            <Button
+                                onClick={() => setIsPostalModalOpen(true)}
+                                variant="outline"
+                                size="sm"
+                                className="gap-1.5"
+                            >
+                                <Mail className="h-4 w-4" />
+                                <span>Log Courier</span>
+                            </Button>
+                        )}
+                    </div>
+                }
+            />
 
             {/* KPI Stats */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

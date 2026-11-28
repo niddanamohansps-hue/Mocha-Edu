@@ -60,7 +60,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <PermissionProvider>
             <AcademicYearProvider>
                 <PasswordChangeGuard>
-                    <div className="flex h-screen bg-[#F8FAFC] dark:bg-slate-950 overflow-hidden">
+                    {/* Skip to Main Content Link for Keyboard Accessibility (WCAG 2.1 SC 2.4.1) */}
+                    <a
+                        href="#main-content"
+                        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2.5 focus:bg-sky-700 focus:text-white focus:rounded-lg focus:shadow-xl focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-white dark:focus:ring-offset-slate-900 font-semibold text-sm transition-all cursor-pointer"
+                    >
+                        Skip to main content
+                    </a>
+
+                    <div className="dashboard-shell flex h-screen bg-slate-50/60 dark:bg-slate-950 overflow-hidden">
                         {/* Sidebar handles both persistent desktop and mobile menu */}
                         <Sidebar
                             user={user}
@@ -149,9 +157,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                             </header>
 
                             {/* Main Content Container */}
-                            <main className={`flex-1 overflow-y-auto bg-[#F8FAFC] dark:bg-slate-950 p-3 sm:p-6 transition-all duration-300 ${
-                                isParentPortal ? "pb-20 md:pb-6" : ""
-                            }`}>
+                            <main
+                                id="main-content"
+                                tabIndex={-1}
+                                className={`flex-1 overflow-y-auto bg-slate-50/60 dark:bg-slate-950 p-3 sm:p-6 transition-all duration-300 focus:outline-none ${
+                                    isParentPortal ? "pb-20 md:pb-6" : ""
+                                }`}
+                            >
                                 <div className="max-w-9xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
                                     {children}
                                 </div>

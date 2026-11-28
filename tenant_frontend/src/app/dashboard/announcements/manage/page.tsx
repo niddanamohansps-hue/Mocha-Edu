@@ -25,6 +25,7 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { Pagination } from "@/components/ui/pagination";
+import { PageHeader } from "@/components/common/PageLayout";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -135,30 +136,21 @@ export default function ManageAnnouncementsPage() {
     return (
         <div className="space-y-6 max-w-7xl mx-auto pb-16 animate-in fade-in duration-500">
             {/* 1. Senior Executive Header */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-                        <Megaphone className="h-7 w-7 text-sky-600 dark:text-sky-400" />
-                        <span>Institutional Notices &amp; Announcements</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Draft, schedule, publish, and broadcast multi-channel notices to staff, students, and parent communities
-                    </p>
-                </div>
-
-                {can("manage_announcements") && (
-                    <Button
-                        asChild
-                        size="sm"
-                        className="gap-1.5 shrink-0"
-                    >
-                        <Link href="/dashboard/announcements/manage/new">
-                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                            <span>New Announcement</span>
-                        </Link>
-                    </Button>
-                )}
-            </div>
+            <PageHeader
+                title="Institutional Notices & Announcements"
+                subtitle="Draft, schedule, publish, and broadcast multi-channel notices to staff, students, and parent communities"
+                icon={<Megaphone className="h-6 w-6 text-sky-600 dark:text-sky-400" />}
+                action={
+                    can("manage_announcements") ? (
+                        <Button asChild size="sm" className="gap-1.5 shrink-0">
+                            <Link href="/dashboard/announcements/manage/new">
+                                <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                                <span>New Announcement</span>
+                            </Link>
+                        </Button>
+                    ) : undefined
+                }
+            />
 
             {/* 2. Control Bar: Search & Segmentation Filters */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs space-y-3">

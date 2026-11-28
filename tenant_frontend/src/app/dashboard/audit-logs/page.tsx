@@ -22,6 +22,7 @@ import {
     TableCellAction,
 } from "@/components/ui/table";
 import { TableShell } from "@/components/common/table/TableShell";
+import { PageHeader } from "@/components/common/PageLayout";
 import { Pagination } from "@/components/ui/pagination";
 import {
     Select,
@@ -168,18 +169,11 @@ export default function AuditLogsPage() {
     return (
         <div className="space-y-6">
             {/* Header Section */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
-                        <Shield className="w-8 h-8 text-indigo-600 dark:text-indigo-400" />
-                        Audit Logs & Security Trail
-                    </h1>
-                    <p className="text-slate-500 dark:text-slate-400 mt-1">
-                        Inspect tenant-isolated administrative actions, data changes, and security events.
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-2">
+            <PageHeader
+                title="Audit Logs & Security Trail"
+                subtitle="Inspect tenant-isolated administrative actions, data changes, and security events."
+                icon={<Shield className="w-6 h-6 text-sky-600 dark:text-sky-400" />}
+                action={
                     <Button
                         variant="outline"
                         size="sm"
@@ -190,8 +184,8 @@ export default function AuditLogsPage() {
                         <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isFetching ? "animate-spin" : ""}`} />
                         Refresh
                     </Button>
-                </div>
-            </div>
+                }
+            />
 
             {/* Filter Card */}
             <Card className="border border-slate-200 dark:border-slate-800 shadow-xs dark:bg-slate-900/50">

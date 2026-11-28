@@ -3,9 +3,11 @@
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PhoneCall } from "lucide-react";
 import Unauthorized from "@/components/Unauthorized";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { EmptyState } from "@/components/feedback/EmptyState";
+import { PageHeader } from "@/components/common/PageLayout";
 import { CallDialog, PromiseBadge, money } from "@/components/fees/CallDialog";
 import { useFollowUpDesk } from "@/hooks/useFees";
 import { usePermissions } from "@/providers/PermissionProvider";
@@ -30,13 +32,11 @@ function Desk({ canCall }: { canCall: boolean }) {
 
     return (
         <div className="max-w-4xl mx-auto space-y-6">
-            <div className="space-y-2">
-                <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Fee follow-ups</h1>
-                <p className="text-slate-500 dark:text-slate-400">
-                    Who to call about unpaid fees today. People who collect payments also get a reminder each morning when a promise
-                    has been broken or falls due.
-                </p>
-            </div>
+            <PageHeader
+                title="Fee Follow-ups"
+                subtitle="Who to call about unpaid fees today. People who collect payments also get a reminder each morning when a promise has been broken or falls due."
+                icon={<PhoneCall className="h-6 w-6 text-sky-600" />}
+            />
             {!data ? <LoadingState /> : GROUPS.every((g) => data.summary[g.key] === 0) ? (
                 <EmptyState title="Nothing to chase today" description="No broken promises, nothing promised for today, and nobody overdue has gone uncalled." />
             ) : (

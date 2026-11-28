@@ -18,12 +18,14 @@ import {
     Save,
     Compass,
     Image as ImageIcon,
+    Building2,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Unauthorized from "@/components/Unauthorized";
 import { LoadingState } from "@/components/feedback/LoadingState";
 import { ErrorState } from "@/components/feedback/ErrorState";
+import { PageHeader } from "@/components/common/PageLayout";
 
 const institutionSchema = z.object({
     name: z.string().min(1, "Institutional name is required"),
@@ -159,22 +161,23 @@ export default function InstitutionSettingsPage() {
         <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-5">
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-10">
                 {/* Header info */}
-                <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-                    <div>
-                        <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Institution Profile</h1>
-                        <p className="text-slate-500 dark:text-slate-400 mt-2 text-lg">Manage your school's brand and public identity</p>
-                    </div>
-                    {canEdit && (
-                        <Button
-                            type="submit"
-                            size="xxl"
-                            disabled={isUpdating}
-                        >
-                            {isUpdating ? <Loader2 className="h-5 w-5 animate-spin mr-2" /> : <Save className="h-5 w-5 mr-2" />}
-                            Save All Changes
-                        </Button>
-                    )}
-                </div>
+                <PageHeader
+                    title="Institution Profile"
+                    description="Manage your school's brand and public identity."
+                    icon={<Building2 className="w-5 h-5 text-sky-600 dark:text-sky-400" />}
+                    actions={
+                        canEdit ? (
+                            <Button
+                                type="submit"
+                                disabled={isUpdating}
+                                className="shadow-xs"
+                            >
+                                {isUpdating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Save className="h-4 w-4 mr-2" />}
+                                Save All Changes
+                            </Button>
+                        ) : undefined
+                    }
+                />
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
                     {/* Left Side: Secondary Content */}
