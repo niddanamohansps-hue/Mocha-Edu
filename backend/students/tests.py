@@ -1290,3 +1290,262 @@ class StudentListPaginationTest(PromotionFixtureMixin, TransactionTestCase):
         finally:
             connection.set_schema_to_public()
             other_school.delete(force_drop=True)
+
+
+class StudentDeletionProtectionTests(PromotionFixtureMixin, TransactionTestCase):
+    """Examination marks and results are protected evidence (examinations PROTECT foreign keys): deleting a
+    student who has them is refused with a clear 400, nothing is removed, and other students still delete."""
+
+    def _url(self, student):
+        return f"/api/students/detail/{student.id}/"
+
+    def _exam_with_mark(self, student, **mark_fields):
+        import datetime
+
+        from academics.models import Subject
+        from examinations.models import ExamMark, ExamSchedule, ExamType, Examination
+
+        with tenant_context(self.school):
+            subject = Subject.objects.create(level=self.level_9, name="Maths", code="MTH-PR")
+            exam = Examination.objects.create(
+                academic_year="2026", name="Mid-Term", exam_type=ExamType.objects.create(name="Term", order=1),
+                start_date=datetime.date(2026, 6, 1), end_date=datetime.date(2026, 6, 5),
+            )
+            schedule = ExamSchedule.objects.create(
+                examination=exam, academic_year="2026", subject=subject, section=self.section_9a,
+                date=datetime.date(2026, 6, 2), start_time=datetime.time(9, 0), end_time=datetime.time(11, 0),
+                max_marks=Decimal("100"), pass_marks=Decimal("40"),
+            )
+            mark = ExamMark.objects.create(exam_schedule=schedule, student=student, **mark_fields)
+        return exam, mark
+
+    def _assert_refused(self, resp):
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertIn("cannot be deleted", resp.data["error"])
+        self.assertIn("examination marks, results, fees, payments", resp.data["error"])
+        self.assertNotIn("attendance", resp.data["error"])  # attendance is not protected; do not claim it is
+
+    def test_student_with_examination_marks_is_refused_and_kept(self):
+        _, mark = self._exam_with_mark(self.student2, marks_obtained=Decimal("72.50"))
+        resp = self._client_as(self.owner_user).delete(self._url(self.student2), HTTP_HOST=self.DOMAIN)
+        self._assert_refused(resp)
+        with tenant_context(self.school):
+            from examinations.models import ExamMark
+
+            student = Student.objects.select_related("profile").get(id=self.student2.id)
+            self.assertEqual(student.profile.last_name, "Second")  # profile not deleted either
+            kept = ExamMark.objects.get(id=mark.id)
+            self.assertEqual((kept.student_id, kept.marks_obtained), (self.student2.id, Decimal("72.50")))
+
+    def test_student_with_published_results_is_refused_and_kept(self):
+        from examinations.models import ExamMark, ExamResult
+
+        exam, mark = self._exam_with_mark(self.student2, marks_obtained=Decimal("60"))
+        with tenant_context(self.school):
+            result = ExamResult.objects.create(
+                examination=exam, student=self.student2, academic_year="2026", total_marks_obtained=Decimal("60"),
+                total_max_marks=Decimal("100"), percentage=Decimal("60.00"), overall_grade="B", is_pass=True,
+                subject_breakdown=[],
+            )
+            exam.is_published = True
+            exam.save(update_fields=["is_published"])
+            # Results alone are protected too: drop the mark, keep the published result.
+            ExamMark.objects.filter(id=mark.id).delete()
+        resp = self._client_as(self.owner_user).delete(self._url(self.student2), HTTP_HOST=self.DOMAIN)
+        self._assert_refused(resp)
+        with tenant_context(self.school):
+            self.assertTrue(Student.objects.filter(id=self.student2.id).exists())
+            self.assertTrue(ExamResult.objects.filter(id=result.id, student=self.student2).exists())
+
+    def test_student_without_protected_records_still_deletes(self):
+        resp = self._client_as(self.owner_user).delete(self._url(self.student3), HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        with tenant_context(self.school):
+            self.assertFalse(Student.objects.filter(id=self.student3.id).exists())
+
+    def test_deletion_still_needs_the_permission(self):
+        self._give_role_only(self.random_staff_user, ["view_student"])
+        resp = self._client_as(self.random_staff_user).delete(self._url(self.student3), HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 403)
+        with tenant_context(self.school):
+            self.assertTrue(Student.objects.filter(id=self.student3.id).exists())
+
+    # --- shared profiles, logins and tenant scope ------------------------------------------------------------
+
+    def test_profile_shared_with_a_staff_record_survives(self):
+        student = self._make_student("ENR-PR-STAFF", "Sia", "Shared", self.level_9, self.section_9a, "2026")
+        with tenant_context(self.school):
+            staff = StaffMember.objects.create(profile=student.profile, employee_id="EMP-PR-SH", designation="Teacher")
+        resp = self._client_as(self.owner_user).delete(self._url(student), HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        with tenant_context(self.school):
+            self.assertFalse(Student.objects.filter(id=student.id).exists())
+            self.assertTrue(Profile.objects.filter(id=student.profile_id).exists())
+            self.assertTrue(StaffMember.objects.filter(id=staff.id, profile_id=student.profile_id).exists())
+
+    def test_profile_shared_with_a_parent_record_survives(self):
+        student = self._make_student("ENR-PR-PAR", "Pia", "Shared", self.level_9, self.section_9a, "2026")
+        with tenant_context(self.school):
+            parent = Parent.objects.create(profile=student.profile, occupation="Nurse")
+        resp = self._client_as(self.owner_user).delete(self._url(student), HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        with tenant_context(self.school):
+            self.assertFalse(Student.objects.filter(id=student.id).exists())
+            self.assertTrue(Profile.objects.filter(id=student.profile_id).exists())
+            self.assertTrue(Parent.objects.filter(id=parent.id, profile_id=student.profile_id).exists())
+
+    def _login_status(self, user, domain):
+        return APIClient().post(
+            "/api/auth/login/", {"username": user.username, "password": "Pass1234!"}, HTTP_HOST=domain
+        ).status_code
+
+    def test_student_only_login_is_kept_but_loses_access_to_this_school(self):
+        login = self.student_login_user  # linked to student1 with only the student role here
+        self.assertEqual(self._login_status(login, self.DOMAIN), 200)
+        resp = self._client_as(self.owner_user).delete(self._url(self.student1), HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        connection.set_schema_to_public()
+        self.assertTrue(User.objects.filter(id=login.id).exists(), "the global login is not deleted")
+        with tenant_context(self.school):
+            self.assertFalse(UserRole.objects.filter(user_id=login.id, role__slug="student").exists())
+            self.assertFalse(UserRole.objects.filter(user_id=login.id).exists())
+        self.assertNotEqual(self._login_status(login, self.DOMAIN), 200, "no longer a member of this school")
+
+    def test_login_belonging_to_a_second_school_still_works_there(self):
+        login = self.student_login_user
+        with tenant_context(self.school2):
+            role, _ = Role.objects.get_or_create(slug="parent", defaults={"name": "Parent", "is_system_role": True})
+            UserRole.objects.create(user=login, role=role)
+        self.assertEqual(self._login_status(login, "promotest2.localhost"), 200)
+        resp = self._client_as(self.owner_user).delete(self._url(self.student1), HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertEqual(self._login_status(login, "promotest2.localhost"), 200, "still usable in the other school")
+        with tenant_context(self.school2):
+            self.assertTrue(UserRole.objects.filter(user_id=login.id, role__slug="parent").exists())
+
+    def test_fee_and_payment_records_prevent_deletion_and_are_unchanged(self):
+        from fees.models import FeeHead, Payment, StudentFee
+
+        with tenant_context(self.school):
+            head, _ = FeeHead.objects.get_or_create(name="Deletion Test Tuition")
+            fee = StudentFee.objects.create(student=self.student2, fee_head=head, academic_year="2026",
+                                            amount_due=Decimal("5000.00"))
+            payment = Payment.objects.create(student=self.student2, amount=Decimal("1500.00"),
+                                             receipt_number="RCPT-DEL-1")
+        resp = self._client_as(self.owner_user).delete(self._url(self.student2), HTTP_HOST=self.DOMAIN)
+        self._assert_refused(resp)
+        with tenant_context(self.school):
+            self.assertTrue(Student.objects.filter(id=self.student2.id).exists())
+            kept_fee = StudentFee.objects.get(id=fee.id)
+            kept_payment = Payment.objects.get(id=payment.id)
+            self.assertEqual((kept_fee.student_id, kept_fee.amount_due), (self.student2.id, Decimal("5000.00")))
+            self.assertEqual((kept_payment.student_id, kept_payment.amount, kept_payment.status),
+                             (self.student2.id, Decimal("1500.00"), "completed"))
+
+    def test_unknown_student_returns_404(self):
+        resp = self._client_as(self.owner_user).delete(
+            f"/api/students/detail/{uuid_module.uuid4()}/", HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 404)
+
+    def test_student_from_another_school_cannot_be_deleted(self):
+        resp = self._client_as(self.owner_user).delete(self._url(self.other_tenant_student), HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 404)
+        with tenant_context(self.school2):
+            self.assertTrue(Student.objects.filter(id=self.other_tenant_student.id).exists())
+
+
+class StudentDirectoryFilterAndMaskingTests(PromotionFixtureMixin, TransactionTestCase):
+    """Student list/detail: hidden sensitive fields are null (not placeholders), and level/section filters are
+    ID-based and must hold for the SAME current enrollment."""
+
+    LIST = "/api/students/list/"
+
+    def _ids(self, client, **params):
+        resp = client.get(self.LIST, {**params, "page_size": 100}, HTTP_HOST=self.DOMAIN)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        rows = resp.data["results"]
+        ids = [r["id"] for r in rows]
+        self.assertEqual(len(ids), len(set(ids)), "no student is listed twice")
+        return set(ids)
+
+    def _viewer(self):
+        self._give_role_only(self.random_staff_user, ["view_student"])  # may view, may not edit students
+        return self._client_as(self.random_staff_user)
+
+    def _mark_sensitive(self):
+        with tenant_context(self.school):
+            Student.objects.filter(id=self.student1.id).update(caste_category="OBC", is_rte=True)
+
+    # --- hidden vs visible -----------------------------------------------------------------------------------
+
+    def test_hidden_sensitive_fields_are_null_for_a_viewer(self):
+        self._mark_sensitive()
+        client = self._viewer()
+        row = next(r for r in client.get(self.LIST, HTTP_HOST=self.DOMAIN).data["results"] if r["id"] == self.student1.id)
+        self.assertIsNone(row["caste_category"])
+        self.assertIsNone(row["is_rte"])
+        self.assertTrue(row["sensitive_hidden"])
+        detail = client.get(f"/api/students/detail/{self.student1.id}/", HTTP_HOST=self.DOMAIN)
+        self.assertEqual(detail.status_code, 200)
+        self.assertIsNone(detail.data["caste_category"])
+        self.assertIsNone(detail.data["is_rte"])
+        self.assertTrue(detail.data["sensitive_hidden"])
+
+    def test_sensitive_fields_are_real_values_for_an_editor(self):
+        self._mark_sensitive()
+        client = self._client_as(self.owner_user)
+        row = next(r for r in client.get(self.LIST, HTTP_HOST=self.DOMAIN).data["results"] if r["id"] == self.student1.id)
+        self.assertEqual((row["caste_category"], row["is_rte"], row["sensitive_hidden"]), ("OBC", True, False))
+        other = next(r for r in client.get(self.LIST, HTTP_HOST=self.DOMAIN).data["results"] if r["id"] == self.student2.id)
+        self.assertIs(other["is_rte"], False, "a real 'not RTE' stays False for an editor")
+        detail = client.get(f"/api/students/detail/{self.student1.id}/", HTTP_HOST=self.DOMAIN).data
+        self.assertEqual((detail["caste_category"], detail["is_rte"], detail["sensitive_hidden"]), ("OBC", True, False))
+
+    # --- level and section on the same current enrollment ------------------------------------------------------
+
+    def test_level_and_section_must_match_the_same_current_enrollment(self):
+        # Inconsistent data: student2 has two "current" enrollments (Grade 9 / 9A in 2026, Grade 10 / 10B in 2027).
+        with tenant_context(self.school):
+            StudentLevel.objects.create(student=self.student2, level=self.level_10, section=self.section_10b,
+                                        academic_year="2027", is_current=True)
+        client = self._client_as(self.owner_user)
+        # Level from one enrollment and section from the other must NOT match.
+        self.assertNotIn(self.student2.id, self._ids(client, level=str(self.level_10.id), section=str(self.section_9a.id)))
+        # Each real pair matches, and the student is listed once.
+        self.assertIn(self.student2.id, self._ids(client, level=str(self.level_10.id), section=str(self.section_10b.id)))
+        self.assertIn(self.student2.id, self._ids(client, level=str(self.level_9.id), section=str(self.section_9a.id)))
+
+    def test_a_non_current_enrollment_does_not_match(self):
+        with tenant_context(self.school):
+            StudentLevel.objects.create(student=self.student3, level=self.level_10, section=self.section_10a,
+                                        academic_year="2025", is_current=False)
+        client = self._client_as(self.owner_user)
+        self.assertNotIn(self.student3.id, self._ids(client, level=str(self.level_10.id)))
+        self.assertIn(self.student3.id, self._ids(client, level=str(self.level_9.id)))
+
+    def test_section_filter_alone(self):
+        client = self._client_as(self.owner_user)
+        ids = self._ids(client, section=str(self.section_9a.id))
+        self.assertTrue({self.student1.id, self.student2.id, self.student3.id} <= ids)
+        self.assertNotIn(self.final_student.id, ids)
+
+    # --- duplicate level names across programs -------------------------------------------------------------------
+
+    def test_same_level_name_in_another_program_is_not_mixed_in(self):
+        with tenant_context(self.school):
+            other_program = Program.objects.create(name="Evening School", code="EVPR")
+            other_grade_9 = AcademicLevel.objects.create(program=other_program, name="Grade 9", order=1)
+            other_9a = Section.objects.create(level=other_grade_9, name="A", capacity=30)
+        evening = self._make_student("ENR-PR-EVE", "Eve", "Ning", other_grade_9, other_9a, "2026")
+        client = self._client_as(self.owner_user)
+
+        day = self._ids(client, level=str(self.level_9.id))
+        self.assertIn(self.student1.id, day)
+        self.assertNotIn(evening.id, day, "Grade 9 of another program must not be mixed in")
+        self.assertEqual(self._ids(client, level=str(other_grade_9.id)), {evening.id})
+        self.assertEqual(self._ids(client, section=str(other_9a.id)), {evening.id})
+
+    def test_a_name_instead_of_an_id_matches_nothing(self):
+        client = self._client_as(self.owner_user)
+        self.assertEqual(self._ids(client, level="Grade 9"), set())
+        self.assertEqual(self._ids(client, section="A"), set())

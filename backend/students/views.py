@@ -1,3 +1,5 @@
+import uuid
+
 from academics.models import AcademicLevel
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
@@ -6,7 +8,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
-from django.db import transaction
+from django.db import models, transaction
 from core.pagination import StandardResultsPagination
 from roles.permissions import HasPermission
 from .serializers import (
@@ -27,6 +29,18 @@ from .services import (
 )
 from accounts.utils.crypto import decrypt_secret
 from core.audit import log_action
+
+
+def mask_identifier(val, visible_trailing=4, prefix="•••• •••• "):
+    """Safely masks statutory or sensitive identifiers unless explicit permission is granted."""
+    if val is None:
+        return ""
+    clean = str(val).strip()
+    if not clean:
+        return ""
+    if len(clean) <= visible_trailing:
+        return clean
+    return f"{prefix}{clean[-visible_trailing:]}"
 
 
 class StudentEnrollmentView(APIView):
@@ -79,20 +93,46 @@ class StudentListView(APIView):
         if unenrolled_only:
             students = students.filter(profile__user_id__isnull=True)
 
+        can_view_sensitive = HasPermission("change_student").has_permission(request, self)
+
         # Optional bounded server-side narrowing (used by pickers): every
-        # whitespace-separated term must match a name or the enrollment id.
+        # whitespace-separated term must match a name, enrollment id, or (for authorized staff) PEN/APAAR ID.
         for term in (request.query_params.get("search") or "").split()[:5]:
-            students = students.filter(
-                Q(profile__first_name__icontains=term)
-                | Q(profile__middle_name__icontains=term)
-                | Q(profile__last_name__icontains=term)
-                | Q(enrollment_id__icontains=term)
+            clean_term = term.strip()
+            term_q = (
+                Q(profile__first_name__icontains=clean_term)
+                | Q(profile__middle_name__icontains=clean_term)
+                | Q(profile__last_name__icontains=clean_term)
+                | Q(enrollment_id__icontains=clean_term)
             )
+            if can_view_sensitive:
+                pen_norm = clean_term.upper()
+                pen_q = Q(pen=pen_norm) if pen_norm == clean_term else (Q(pen=pen_norm) | Q(pen=clean_term))
+                term_q |= pen_q | Q(apaar_id=clean_term)
+            students = students.filter(term_q)
         status_param = request.query_params.get("status")
         if status_param:
             allowed = {choice for choice, _ in Student._meta.get_field("status").choices}
             wanted = [value for value in status_param.split(",") if value in allowed]
             students = students.filter(status__in=wanted) if wanted else students.none()
+
+        # Server-side Academic Level (Grade) and Section filtering before pagination. Both are IDs (level and
+        # section names repeat across programs), and both conditions are applied in ONE filter() call so they
+        # must hold for the same current enrollment row, never a level from one enrollment and a section from another.
+        level_param = request.query_params.get("level")
+        section_param = request.query_params.get("section")
+        if level_param or section_param:
+            enrollment_match = {"enrollments__is_current": True}
+            try:
+                if level_param:
+                    enrollment_match["enrollments__level_id"] = uuid.UUID(level_param)
+                if section_param:
+                    enrollment_match["enrollments__section_id"] = uuid.UUID(section_param)
+            except (ValueError, TypeError, AttributeError):
+                students = students.none()  # not an ID: matches nothing rather than guessing by name
+            else:
+                students = students.filter(**enrollment_match)
+            students = students.distinct()
 
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(students, request, view=self)
@@ -122,10 +162,20 @@ class StudentListView(APIView):
                     ),
                     "status": s.status,
                     "has_account": s.profile.user_id is not None,
-                    "apaar_id": s.apaar_id,
-                    "pen": s.pen,
-                    "caste_category": s.caste_category,
-                    "is_rte": s.is_rte,
+                    "apaar_id": (
+                        s.apaar_id
+                        if can_view_sensitive
+                        else mask_identifier(s.apaar_id, 4, "•••• •••• ")
+                    ),
+                    "pen": (
+                        s.pen
+                        if can_view_sensitive
+                        else mask_identifier(s.pen, 4, "•••••••")
+                    ),
+                    # Hidden values are null, never a plausible placeholder ("" / False would read as real data).
+                    "caste_category": s.caste_category if can_view_sensitive else None,
+                    "is_rte": s.is_rte if can_view_sensitive else None,
+                    "sensitive_hidden": not can_view_sensitive,
                 }
             )
 
@@ -134,13 +184,37 @@ class StudentListView(APIView):
         return Response(data)
 
 
+class StudentStatsView(APIView):
+    """
+    Tenant-scoped database aggregation for student directory KPI statistics.
+    Returns high-level summary counts in a single fast SQL query without
+    serializing student records or firing multiple parallel list queries.
+    """
+
+    permission_classes = [IsAuthenticated, HasPermission("view_student")]
+
+    def get(self, request):
+        counts = Student.objects.aggregate(
+            total=models.Count("id"),
+            active=models.Count("id", filter=models.Q(status="active")),
+            inactive=models.Count("id", filter=models.Q(status="inactive")),
+            transferred=models.Count(
+                "id", filter=models.Q(status__in=["transferred", "graduated", "withdrawn"])
+            ),
+        )
+        return Response(counts)
+
+
 class PortalActivationView(APIView):
     """
     Creates user accounts for existing student profiles.
     Expects a list of enrollment objects.
+    Gated strictly by 'activate_student_portal' to enforce authorization alignment
+    with the frontend portal management console and prevent ordinary admission clerks
+    with only 'add_student' from provisioning user accounts.
     """
 
-    permission_classes = [IsAuthenticated, HasPermission("add_student")]
+    permission_classes = [IsAuthenticated, HasPermission("activate_student_portal")]
 
     @transaction.atomic
     def post(self, request):
@@ -194,9 +268,11 @@ class CredentialDistributionView(APIView):
     Lists students who have been activated but haven't changed their password.
     Includes their initial temporary password.
     Optimized to prevent N+1 queries.
+    Gated by 'activate_student_portal' to restrict access to authorized credential administrators,
+    preventing ordinary view_student users from retrieving plaintext initial passwords.
     """
 
-    permission_classes = [IsAuthenticated, HasPermission("view_student")]
+    permission_classes = [IsAuthenticated, HasPermission("activate_student_portal")]
 
     def get(self, request):
         from django.apps import apps
@@ -212,7 +288,10 @@ class CredentialDistributionView(APIView):
         user_ids = [s.profile.user_id for s in students if s.profile.user_id]
 
         if not user_ids:
-            return Response([])
+            response = Response([])
+            response["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+            response["Pragma"] = "no-cache"
+            return response
 
         # 3. Bulk Fetch Users (1 Query)
         users = User.objects.filter(id__in=user_ids)
@@ -241,7 +320,10 @@ class CredentialDistributionView(APIView):
                 object_id=",".join(str(d["id"]) for d in data),
             )
 
-        return Response(data)
+        response = Response(data)
+        response["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+        response["Pragma"] = "no-cache"
+        return response
 
 
 class StudentDetailView(APIView):
@@ -262,6 +344,9 @@ class StudentDetailView(APIView):
                 {"error": "Student not found"}, status=status.HTTP_404_NOT_FOUND
             )
 
+        can_view_sensitive = HasPermission("change_student").has_permission(request, self)
+        can_view_family = HasPermission("view_family").has_permission(request, self)
+
         current = student.enrollments.filter(is_current=True).first()
 
         # We need parents for the edit form
@@ -273,7 +358,11 @@ class StudentDetailView(APIView):
                 {
                     "first_name": p_profile.first_name,
                     "last_name": p_profile.last_name,
-                    "phone": p_profile.phone,
+                    "phone": (
+                        p_profile.phone
+                        if (can_view_family or can_view_sensitive)
+                        else mask_identifier(p_profile.phone, 4, "••••••")
+                    ),
                     "gender": p_profile.gender,
                     "occupation": rel.parent.occupation,
                     "relation": rel.relation_type,
@@ -290,8 +379,16 @@ class StudentDetailView(APIView):
             "gender": student.profile.gender,
             "date_of_birth": student.profile.date_of_birth,
             "email": student.profile.user.email if student.profile.user_id else None,
-            "phone": student.profile.phone,
-            "address": student.profile.address,
+            "phone": (
+                student.profile.phone
+                if (can_view_family or can_view_sensitive)
+                else mask_identifier(student.profile.phone, 4, "••••••")
+            ),
+            "address": (
+                student.profile.address
+                if (can_view_family or can_view_sensitive)
+                else ""
+            ),
             # Academic
             "level_id": current.level.id if current and current.level else None,
             "section_id": current.section.id if current and current.section else None,
@@ -301,14 +398,28 @@ class StudentDetailView(APIView):
             "section": current.section.name if current and current.section else "",
             "academic_year": current.academic_year if current else "",
             "admission_date": student.admission_date,
-            "apaar_id": student.apaar_id,
-            "pen": student.pen,
-            "caste_category": student.caste_category,
-            "is_rte": student.is_rte,
-            "aadhaar_last_4": student.aadhaar_last_4,
+            "apaar_id": (
+                student.apaar_id
+                if can_view_sensitive
+                else mask_identifier(student.apaar_id, 4, "•••• •••• ")
+            ),
+            "pen": (
+                student.pen
+                if can_view_sensitive
+                else mask_identifier(student.pen, 4, "•••••••")
+            ),
+            # Hidden values are null, never a plausible placeholder ("" / False would read as real data).
+            "caste_category": student.caste_category if can_view_sensitive else None,
+            "is_rte": student.is_rte if can_view_sensitive else None,
+            "sensitive_hidden": not can_view_sensitive,
+            "aadhaar_last_4": (
+                student.aadhaar_last_4
+                if can_view_sensitive
+                else ("••••" if student.aadhaar_last_4 else "")
+            ),
             "mother_tongue": student.mother_tongue,
-            "social_category": student.social_category,
-            "religion": student.religion,
+            "social_category": student.social_category if can_view_sensitive else "",
+            "religion": student.religion if can_view_sensitive else "",
             "mother_name": student.get_mother_name(),
             "father_name": student.get_father_name(),
             "guardian_name": student.get_guardian_name(),
@@ -348,40 +459,39 @@ class StudentDetailView(APIView):
                 {"error": "Student not found"}, status=status.HTTP_404_NOT_FOUND
             )
 
-        user_id = student.profile.user_id
-
-        # Profile deletion handling
-        # Since 'profile' is OneToOne on Student model with CASCADE, deleting student *might* not delete profile
-        # if the FK is on Student. We must check Student model definition.
-        # Student model: profile = OneToOneField("profiles.Profile", ...)
-        # So Student -> Profile.
-        # Deleting Student does NOT cascade to Profile.
-        # We must delete Profile explicitly.
         profile = student.profile
+        user_id = profile.user_id if profile else None
 
-        student.delete()
-        profile.delete()
+        try:
+            student.delete()
 
-        if user_id:
-            from django.apps import apps
-            from django.db import connection
+            # Profile deletion handling: only delete profile if it is NOT shared with staff or parent entities
+            if profile and not hasattr(profile, "staff_record") and not hasattr(profile, "parent_record"):
+                profile.delete()
 
-            User = apps.get_model("accounts", "User")
-            UserRole = apps.get_model("roles", "UserRole")
+            if user_id:
+                from roles.models import UserRole
+                from roles.cache import forget_school_permissions
+                from django.db import connection
 
-            # Remove student role in THIS tenant's schema
-            UserRole.objects.filter(
-                user__id=user_id,
-                role__slug="student",
-            ).delete()
+                # Remove student role in THIS tenant's schema
+                UserRole.objects.filter(
+                    user__id=user_id,
+                    role__slug="student",
+                ).delete()
 
-            # Check for orphans - if user has NO roles in THIS tenant
-            # Note: UserRole is now tenant-scoped, so this check is schema-specific
-            if not UserRole.objects.filter(user__id=user_id).exists():
-                try:
-                    User.objects.get(id=user_id).delete()
-                except User.DoesNotExist:
-                    pass
+                # Invalidate tenant permission cache post-commit
+                schema = connection.schema_name
+                transaction.on_commit(lambda: forget_school_permissions(schema))
+
+        except models.ProtectedError:
+            return Response(
+                {
+                    "error": "This student cannot be deleted because examination marks, results, fees, payments, "
+                             "certificates or other protected records exist. Withdraw or deactivate the student instead."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 

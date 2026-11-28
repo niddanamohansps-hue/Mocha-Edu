@@ -74,7 +74,7 @@ class StudentEnrollmentSerializer(serializers.Serializer):
         return self._digits(value, 12, "APAAR ID")
 
     def validate_pen(self, value):
-        value = (value or "").strip()
+        value = (value or "").strip().upper()
         if value and not (value.isascii() and value.isalnum() and len(value) == 11):
             raise serializers.ValidationError("PEN must be exactly 11 letters or digits.")
         return value

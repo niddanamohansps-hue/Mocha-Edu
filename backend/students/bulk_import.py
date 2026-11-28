@@ -150,7 +150,7 @@ def check(rows):
             result.error(n, "father_phone", "Give at least one parent or guardian with a mobile number.")
         clean["parents"] = parents
 
-        pen_val = text(raw.get("pen"), 11).strip()
+        pen_val = text(raw.get("pen"), 11).strip().upper()
         apaar_val = text(raw.get("apaar_id"), 12).strip()
         if pen_val and (len(pen_val) != 11 or not pen_val.isalnum()):
             result.error(n, "pen", "PEN must be exactly 11 alphanumeric characters.")
