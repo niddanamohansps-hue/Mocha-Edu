@@ -39,6 +39,7 @@ export const useEnrollStudent = () => {
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["students"] });
+            queryClient.invalidateQueries({ queryKey: ["student-stats"] });
             toast.success("Student enrolled successfully!");
         },
         onError: (error: any) => {
@@ -63,8 +64,11 @@ export interface Student {
     profile_image?: string | null;
     apaar_id?: string;
     pen?: string;
-    caste_category?: string;
-    is_rte?: boolean;
+    /** null when hidden from this user (see ``sensitive_hidden``); never a placeholder value. */
+    caste_category?: string | null;
+    is_rte?: boolean | null;
+    /** True when the server withheld sensitive fields because the user may not edit students. */
+    sensitive_hidden?: boolean;
     aadhaar_last_4?: string;
     mother_name?: string;
     father_name?: string;
@@ -107,22 +111,70 @@ export const usePortalActivation = () => {
 };
 
 export const useStudents = (
-    options: { page?: number; unenrolled?: boolean; pageSize?: number; search?: string; status?: string } = {}
+    options: {
+        page?: number;
+        unenrolled?: boolean;
+        pageSize?: number;
+        search?: string;
+        status?: string;
+        level?: string;
+        section?: string;
+    } = {}
 ) => {
-    const { page = 1, unenrolled = false, pageSize = 20, search = "", status = "" } = options;
+    const {
+        page = 1,
+        unenrolled = false,
+        pageSize = 20,
+        search = "",
+        status = "",
+        level = "",
+        section = "",
+    } = options;
     return useQuery({
-        queryKey: ["students", { page, unenrolled, pageSize, search, status }],
+        queryKey: ["students", { page, unenrolled, pageSize, search, status, level, section }],
         queryFn: async () => {
             const response = await axiosInstance.get(`/students/list/`, {
                 params: {
-                    unenrolled, page, page_size: pageSize,
+                    unenrolled,
+                    page,
+                    page_size: pageSize,
                     ...(search ? { search } : {}),
-                    ...(status ? { status } : {}),
-                }
+                    ...(status && status !== "all" ? { status } : {}),
+                    ...(level && level !== "all" ? { level } : {}),
+                    ...(section && section !== "all" ? { section } : {}),
+                },
             });
             return response.data as PaginatedResponse<Student>;
-        }
+        },
     });
+};
+
+export interface StudentStats {
+    total: number;
+    active: number;
+    inactive: number;
+    transferred: number;
+}
+
+export const useStudentStats = () => {
+    const query = useQuery({
+        queryKey: ["student-stats"],
+        queryFn: async () => {
+            const response = await axiosInstance.get("/students/stats/");
+            return response.data as StudentStats;
+        },
+        staleTime: 60000,
+    });
+
+    return {
+        total: query.data?.total ?? 0,
+        active: query.data?.active ?? 0,
+        inactive: query.data?.inactive ?? 0,
+        transferred: query.data?.transferred ?? 0,
+        isLoading: query.isLoading,
+        isError: query.isError,
+        refetch: query.refetch,
+    };
 };
 
 export const usePendingCredentials = () => {
@@ -144,11 +196,12 @@ export const useUpdateStudent = () => {
         },
         onSuccess: (_, variables) => {
             queryClient.invalidateQueries({ queryKey: ["students"] });
+            queryClient.invalidateQueries({ queryKey: ["student-stats"] });
             queryClient.invalidateQueries({ queryKey: ["student", variables.id] });
             toast.success("Student updated successfully!");
         },
         onError: (error: any) => {
-            const message = error.response?.data?.message || "Failed to update student";
+            const message = error.response?.data?.error || error.response?.data?.message || "Failed to update student";
             toast.error(message);
         }
     });
@@ -163,10 +216,15 @@ export const useDeleteStudent = () => {
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["students"] });
+            queryClient.invalidateQueries({ queryKey: ["student-stats"] });
             toast.success("Student deleted successfully!");
         },
         onError: (error: any) => {
-            const message = error.response?.data?.message || "Failed to delete student";
+            const message =
+                error.response?.data?.error ||
+                error.response?.data?.detail ||
+                error.response?.data?.message ||
+                "Failed to delete student";
             toast.error(message);
         }
     });
