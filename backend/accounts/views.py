@@ -111,6 +111,18 @@ class TokenRefreshView(APIView):
 
         try:
             refresh = RefreshToken(refresh_token)
+
+            # Enforce active tenant membership during refresh on tenant domains
+            from accounts.tenant_access import _on_public_schema, is_tenant_member
+            if not _on_public_schema():
+                user_id = refresh.payload.get("user_id")
+                user = User.objects.filter(id=user_id).first()
+                if not user or not is_tenant_member(user):
+                    return Response(
+                        {"detail": "User is not an active member of this organization."},
+                        status=status.HTTP_401_UNAUTHORIZED,
+                    )
+
             access_token = str(refresh.access_token)
 
             response = Response(
@@ -146,7 +158,7 @@ class MeView(APIView):
         if tenant and tenant.schema_name != "public":
             from roles.models import UserRole
 
-            role_objects = UserRole.objects.filter(user=user).select_related("role")
+            role_objects = UserRole.objects.filter(user=user, is_active=True).select_related("role")
 
             role_slugs = [ur.role.slug for ur in role_objects]
             data["roles"] = role_slugs
@@ -269,10 +281,12 @@ class ChangePasswordView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user.set_password(new_password)
-        user.needs_password_change = False
-        user.initial_password_display = None
-        user.save()
+        with transaction.atomic(using="default"):
+            user.set_password(new_password)
+            user.needs_password_change = False
+            user.initial_password_display = None
+            user.save()
+            _blacklist_all_refresh_tokens_for_user(user)
 
         from core.audit import log_action
 

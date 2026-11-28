@@ -24,7 +24,7 @@ def is_tenant_member(user):
 
     Keep this rule identical to the fallback branch of ``TenantUsernameBackend.authenticate``.
     """
-    if user is None or not getattr(user, "is_authenticated", False):
+    if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", True):
         return False
     if _on_public_schema():
         return True
@@ -36,10 +36,20 @@ def is_tenant_member(user):
     from profiles.models import Profile
     from roles.models import UserRole
 
-    return (
-        Profile.objects.filter(user_id=user.id).exists()
-        or UserRole.objects.filter(user=user).exists()
-    )
+    # If the user has roles assigned in this tenant, at least one must be active.
+    # If all assigned roles are inactive (e.g. terminated staff/suspended user), they are NOT an active member.
+    user_roles = UserRole.objects.filter(user=user)
+    if user_roles.exists():
+        return user_roles.filter(is_active=True).exists()
+
+    # If the user has a staff record, it must be active.
+    from staff.models import StaffMember
+    staff = StaffMember.objects.filter(profile__user_id=user.id).first()
+    if staff and not staff.is_active:
+        return False
+
+    # Otherwise, check if an unassigned profile exists (e.g. pending applicant or profile-only fixture)
+    return Profile.objects.filter(user_id=user.id).exists()
 
 
 class IsTenantMember(BasePermission):
