@@ -383,6 +383,11 @@ def open_issue_count():
     return EvaluationIssue.objects.filter(state=EvaluationIssue.State.ISSUED).count()
 
 
+def open_return_count():
+    """C3: returns sent by an evaluator and not yet received or cancelled. Switching handover off would strand them."""
+    return EvaluationReturn.objects.filter(state=EvaluationReturn.State.RETURNED).count()
+
+
 def publication_counts(examination_id):
     """M7 (BD10: information only): papers whose received scripts are not all issued, and issues still waiting for
     the evaluator's acknowledgment."""
@@ -556,9 +561,14 @@ def assign(schedule_id, data, *, actor, request=None):
                                                          "warnings": [w["code"] for w in warnings]})
         return ev, False
     _check_version(ev, _version(data.get("version")))
-    if summary_state(ev) != PaperEvaluation.State.ASSIGNED:
+    # Once scripts are out the evaluator cannot change - except to re-link the same evaluator whose login was changed
+    # (M6), which is the only way they can acknowledge or return what they hold. That needs a reason.
+    relink = ev.evaluator_id == staff.pk and ev.evaluator_user_id != user_id
+    if summary_state(ev) != PaperEvaluation.State.ASSIGNED and not relink:
         raise HandoverError("The scripts have already been issued, so the evaluator cannot be changed.", status=409,
                             code="invalid_state")
+    if relink and summary_state(ev) != PaperEvaluation.State.ASSIGNED and not _text(data.get("reason")):
+        raise HandoverError("Say why the evaluator's login is being re-linked.", code="reason_required")
     if ev.evaluator_id == staff.pk and ev.evaluator_user_id == user_id:
         raise HandoverError("This person is already the evaluator.", code="unchanged")
     previous = str(ev.evaluator_id)

@@ -63,7 +63,7 @@ def is_owner(request):
 
 # --- Object-level authorization -----------------------------------------
 
-def user_can_access_schedule(request, schedule):
+def user_can_access_schedule(request, schedule, *, marks_entry=False):
     """
     - Owner bypasses.
     - An Instructor-record holder may only access a schedule where
@@ -85,7 +85,10 @@ def user_can_access_schedule(request, schedule):
             section_id=schedule.section_id, subject_id=schedule.subject_id, instructor=instructor
         ).exists():
             return True
-        # BD-C3-1: the paper's assigned evaluator, while they hold its scripts, even if they do not teach it.
+        # BD-C3-1: for marks entry only (marks, import, component marks), the paper's assigned evaluator while they
+        # hold its scripts, even if they do not teach it. Never for locking, history, grace or rechecks.
+        if not marks_entry:
+            return False
         from .evaluation import may_enter_marks
 
         return may_enter_marks(request.user.id, schedule.pk)
@@ -400,6 +403,11 @@ def lock_for_schedule_delete(schedule):
     if ScriptBatchLine.objects.filter(schedule_id=schedule.pk).exists():
         raise serializers.ValidationError({"non_field_errors": [
             "This paper's answer scripts are in a handover batch, so it cannot be deleted. Custody records are kept."]})
+    from .models import PaperEvaluation
+
+    if PaperEvaluation.objects.filter(schedule_id=schedule.pk).exists():
+        raise serializers.ValidationError({"non_field_errors": [
+            "This paper has an evaluator assigned for its answer scripts, so it cannot be deleted. Custody records are kept."]})
     seated_rooms, duty_staff = booking.dependents_of(sittings)
     booking.lock_rooms(seated_rooms)
     booking.lock_staff(duty_staff)

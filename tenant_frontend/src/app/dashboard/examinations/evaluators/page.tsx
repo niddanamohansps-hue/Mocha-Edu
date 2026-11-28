@@ -51,6 +51,7 @@ export default function EvaluatorsPage() {
     const [exam, setExam] = useState<string | null>(null);
     const papers = useEvaluationPapers(exam);
     const [assigning, setAssigning] = useState<EvaluationRow | null>(null);
+    const [relinking, setRelinking] = useState<EvaluationRow | null>(null);
     const [issuing, setIssuing] = useState<EvaluationRow | null>(null);
     const [cancelling, setCancelling] = useState<EvaluationRow | null>(null);
     const [receiving, setReceiving] = useState<{ row: EvaluationRow; ret: EvaluationReturn } | null>(null);
@@ -133,7 +134,7 @@ export default function EvaluatorsPage() {
                                 )}
                                 {ev?.evaluator_login_changed && (
                                     <p className="text-xs text-amber-700 dark:text-amber-400">
-                                        This evaluator&apos;s login has changed since they were assigned. Assign them again before issuing.
+                                        This evaluator&apos;s login has changed since they were assigned. Re-link their login before issuing or returning scripts.
                                     </p>
                                 )}
                                 {ev && <WarningLines warnings={ev.assignment_warnings} at="when assigned" />}
@@ -153,6 +154,9 @@ export default function EvaluatorsPage() {
                                     <div className="flex flex-wrap gap-2">
                                         {(!ev || ev.state === "assigned") && (
                                             <Button size="sm" variant="outline" onClick={() => setAssigning(row)}>{ev ? "Change evaluator" : "Assign evaluator"}</Button>
+                                        )}
+                                        {ev?.evaluator_login_changed && (
+                                            <Button size="sm" variant="outline" onClick={() => setRelinking(row)}>Re-link login</Button>
                                         )}
                                         {ev && ev.state !== "issued" && pending > 0 && (
                                             <Button size="sm" disabled={!!row.held.pending_batches} onClick={() => setIssuing(row)}>
@@ -176,6 +180,7 @@ export default function EvaluatorsPage() {
             )}
 
             {assigning && <AssignDialog row={assigning} onClose={() => setAssigning(null)} />}
+            {relinking && <RelinkDialog row={relinking} onClose={() => setRelinking(null)} />}
             {issuing && <IssueDialog row={issuing} onClose={() => setIssuing(null)} />}
             {cancelling && <CancelDialog row={cancelling} onClose={() => setCancelling(null)} />}
             {receiving && <ReceiveDialog row={receiving.row} ret={receiving.ret} onClose={() => setReceiving(null)} />}
@@ -222,6 +227,51 @@ function AssignDialog({ row, onClose }: { row: EvaluationRow; onClose: () => voi
                         }
                     >
                         {assign.isPending ? "Saving..." : "Save"}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+/** The evaluator's login changed (M6): link the same person's current login, so they can acknowledge and return. */
+function RelinkDialog({ row, onClose }: { row: EvaluationRow; onClose: () => void }) {
+    const assign = useAssignEvaluator();
+    const key = useRef(newRequestKey());
+    const ev = row.evaluation!;
+    const [reason, setReason] = useState("");
+    return (
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Re-link {ev.evaluator.name}&apos;s login?</DialogTitle>
+                    <DialogDescription>
+                        Their login has changed since they were assigned. The evaluator stays the same person; their current login is recorded so they
+                        can acknowledge and return the scripts.
+                    </DialogDescription>
+                </DialogHeader>
+                <div className="grid gap-1.5">
+                    <Label htmlFor="relink-reason">Reason</Label>
+                    <textarea
+                        id="relink-reason"
+                        className="min-h-20 rounded-md border border-slate-200 bg-white p-3 text-sm dark:border-slate-800 dark:bg-slate-950"
+                        maxLength={500}
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                    />
+                </div>
+                <DialogFooter>
+                    <Button variant="outline" onClick={onClose}>Close</Button>
+                    <Button
+                        disabled={assign.isPending || !reason.trim()}
+                        onClick={() =>
+                            assign.mutate(
+                                { schedule: row.paper.id, staff: ev.evaluator.id, version: ev.version, request_key: key.current, reason: reason.trim() },
+                                { onSuccess: onClose },
+                            )
+                        }
+                    >
+                        {assign.isPending ? "Saving..." : "Re-link"}
                     </Button>
                 </DialogFooter>
             </DialogContent>

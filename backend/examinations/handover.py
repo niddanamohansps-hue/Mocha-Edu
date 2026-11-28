@@ -426,6 +426,10 @@ def prepare(sitting_id, room_id, data, *, actor, request=None):
         _audit(request, "exam_script_batch_prepared", batch, {"sitting": str(sitting.pk), "room": str(room.pk), "lines": after})
         return batch, False
 
+    if data.get("version") is None:
+        # The caller saw no batch yet, but someone else prepared one meanwhile: a conflict, so the screen reloads.
+        raise HandoverError("Someone else prepared this room's batch since you opened it. Reload it and try again.",
+                            status=409, code="stale_version")
     _check_version(existing, _version(data.get("version")))
     if existing.state not in (ScriptBatch.State.PREPARED, ScriptBatch.State.REFUSED):
         raise HandoverError("This batch has been sent, so its counts can no longer be changed here.", status=409,
@@ -496,6 +500,13 @@ def send(batch_id, data, *, actor, request=None):
         sent_by_name=actor.name, sent_at=timezone.now(), declared=declared,
     )
     for line in short:
+        # Sent again after a refusal or cancel with the same shortfall: the open record already says so. Counting it
+        # twice would ask for two resolutions of the same missing scripts.
+        if ScriptDiscrepancy.objects.filter(
+            line=line, category=ScriptDiscrepancy.Category.SHORT_AT_SEND, status=ScriptDiscrepancy.Status.OPEN,
+            should_be=line.expected_count, actual=line.declared_total,
+        ).exists():
+            continue
         ScriptDiscrepancy.objects.create(
             batch=batch, line=line, transfer=transfer, category=ScriptDiscrepancy.Category.SHORT_AT_SEND,
             should_be=line.expected_count, actual=line.declared_total, difference=line.expected_count - line.declared_total,

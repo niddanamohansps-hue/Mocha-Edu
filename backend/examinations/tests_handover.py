@@ -244,7 +244,9 @@ class PrepareTests(HandoverBase):
         self.assertEqual((changed.status_code, changed.data["batch"]["version"]), (200, 2))
         stale = self._prepare(lines=self._lines(), version=1)
         self.assertEqual((stale.status_code, stale.data["code"]), (409, "stale_version"))
-        self.assertEqual(self._prepare(lines=self._lines()).data["code"], "version_required")
+        # No version sent means "I saw no batch": someone else prepared it meanwhile, so reload (409), not a 400.
+        no_version = self._prepare(lines=self._lines())
+        self.assertEqual((no_version.status_code, no_version.data["code"]), (409, "stale_version"))
         self.assertEqual(self._send({**first, "version": 2}).status_code, 200)
         late = self._prepare(lines=self._lines(), version=3)
         self.assertEqual((late.status_code, late.data["code"]), (409, "invalid_state"))
@@ -398,6 +400,13 @@ class WorkflowTests(HandoverBase):
             gap = ScriptDiscrepancy.objects.get()
         self.assertEqual((gap.category, gap.should_be, gap.actual, gap.difference), ("short_at_send", 3, 2, 1))
         self.assertEqual(str(gap.transfer_id), batch["open_transfer"]["id"])
+
+    def test_sending_the_same_shortfall_again_after_a_refusal_keeps_one_record(self):
+        batch = self._sent_batch(lines=self._lines(ordinary=2), note="One student left a blank sheet uncollected")
+        back = self._close("refuse", batch, reason="Packet unsealed").data["batch"]
+        self.assertEqual(self._send(back).status_code, 200)
+        with tenant_context(self.school):
+            self.assertEqual(ScriptDiscrepancy.objects.filter(category="short_at_send", status="open").count(), 1)
 
     def test_a_refusal_keeps_its_reason_and_the_batch_can_be_corrected_and_sent_again(self):
         batch = self._sent_batch()

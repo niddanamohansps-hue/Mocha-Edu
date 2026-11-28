@@ -223,7 +223,9 @@ def clean_parts(question_type, parts, parts_to_attempt):
             try:
                 options = clean_options(Question.Type.MCQ, options)
             except serializers.ValidationError as exc:
-                raise serializers.ValidationError({"parts": f"Part {label}: {exc.detail['options']}"})
+                detail = exc.detail.get("options") if isinstance(exc.detail, dict) else exc.detail
+                text = " ".join(str(d) for d in detail) if isinstance(detail, list) else str(detail)
+                raise serializers.ValidationError({"parts": f"Part {label}: {text}"})
         answer = str(part.get("answer") or "").strip()
         scheme = str(part.get("marking_scheme") or "").strip()
         if not options and not answer:

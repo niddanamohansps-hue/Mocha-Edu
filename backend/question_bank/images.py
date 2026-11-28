@@ -11,7 +11,7 @@ import re
 from uuid import UUID
 
 from django.core.files.base import ContentFile
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from rest_framework import serializers
 
 from .models import PaperQuestion, Question, QuestionImage
@@ -22,8 +22,9 @@ MAX_PER_QUESTION = 10
 TOKEN = re.compile(r"\[\[img:([0-9a-fA-F-]{36})\]\]")
 SIGNATURES = {"png": b"\x89PNG\r\n\x1a\n", "jpg": b"\xff\xd8\xff"}
 
-# Decompression bombs: refuse anything that would expand past this many pixels.
-Image.MAX_IMAGE_PIXELS = MAX_SIDE * MAX_SIDE
+# Decompression bombs: the side check in store() runs on the header, before any pixels are decoded, so nothing
+# larger than MAX_SIDE x MAX_SIDE is ever expanded. Pillow's process-wide limit is left alone: other uploads (profile
+# photos, logos, certificates) rely on its default.
 
 
 def _texts(data):
@@ -85,12 +86,15 @@ def store(*, question, upload, user_id):
             width, height = picture.size
             if width > MAX_SIDE or height > MAX_SIDE:
                 raise serializers.ValidationError({"file": f"The picture is larger than {MAX_SIDE} pixels on a side."})
+            # Phones store pixels unrotated plus an orientation tag; re-saving drops the tag, so turn the pixels first.
+            upright = ImageOps.exif_transpose(picture) or picture
+            width, height = upright.size
             out = io.BytesIO()
             if kind == "png":
-                clean = picture.convert("RGBA") if picture.mode not in ("RGB", "RGBA", "L", "LA", "P") else picture
+                clean = upright.convert("RGBA") if upright.mode not in ("RGB", "RGBA", "L", "LA", "P") else upright
                 clean.save(out, format="PNG", optimize=True)
             else:
-                picture.convert("RGB").save(out, format="JPEG", quality=90)
+                upright.convert("RGB").save(out, format="JPEG", quality=90)
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError, SyntaxError):
         raise serializers.ValidationError({"file": "This file is not a readable PNG or JPEG picture."})
     data = out.getvalue()

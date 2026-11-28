@@ -37,7 +37,7 @@ class ReturnBase(EvaluationBase):
 
     def _may_enter(self, user):
         with tenant_context(self.school):
-            return user_can_access_schedule(_Request(user, self.school), self.paper_b2)
+            return user_can_access_schedule(_Request(user, self.school), self.paper_b2, marks_entry=True)
 
 
 class ReturnTests(ReturnBase):
@@ -148,6 +148,9 @@ class MarksAccessTests(ReturnBase):
         ev = self._do("acknowledge", ev, user=user, counts=FULL).data
         self.assertTrue(self._may_enter(user))
         with tenant_context(self.school):
+            self.assertFalse(user_can_access_schedule(_Request(user, self.school), self.paper_b2),
+                             "holding scripts allows marks entry only, not locking, history or rechecks")
+        with tenant_context(self.school):
             from .views import schedules_visible_to
             from .models import ExamSchedule
 
@@ -206,3 +209,60 @@ class SummaryStateTests(ReturnBase):
         self._receive(r)
         with tenant_context(self.school):
             self.assertEqual(evaluation.summary_state(PaperEvaluation.objects.get(pk=ev["id"])), "received_back")
+
+
+class ReviewFixTests(ReturnBase):
+    """Fixes from the branch review: re-linking a changed login while scripts are held, switching handover off with
+    a return waiting, and deleting a paper or examination that has an evaluator."""
+
+    def test_a_changed_login_is_re_linked_with_a_reason_and_the_scripts_can_come_back(self):
+        from profiles.models import Profile
+
+        ev = self._acked()
+        with tenant_context(self.school):
+            other = self._teacher("E8", login=True).login_user
+            Profile.objects.filter(pk=self.ev1.profile_id).update(user_id=other.id)
+        self.assertEqual(self._return(ev, user=other).data["code"], "evaluator_login_changed")
+        body = {"schedule": str(self.paper_b2.pk), "staff": str(self.ev1.pk), "request_key": key(), "version": ev["version"]}
+        no_reason = self._req(PaperEvaluationViewSet, {"post": "assign"}, "post", self.assigner, body)
+        self.assertEqual(no_reason.data["code"], "reason_required")
+        relinked = self._req(PaperEvaluationViewSet, {"post": "assign"}, "post", self.assigner,
+                             {**body, "request_key": key(), "reason": "New login after a password reset"})
+        self.assertEqual(relinked.status_code, 200, relinked.data)
+        r = self._return(relinked.data, user=other)
+        self.assertEqual(r.status_code, 200, r.data)
+        other_staff = {**body, "staff": str(self.ev2.pk), "request_key": key(), "version": r.data["version"], "reason": "x"}
+        self.assertEqual(self._req(PaperEvaluationViewSet, {"post": "assign"}, "post", self.assigner, other_staff)
+                         .data["code"], "invalid_state", "a different evaluator is still refused once scripts are out")
+
+    def test_handover_cannot_be_switched_off_while_a_return_waits(self):
+        from rest_framework.test import force_authenticate
+
+        from .views import ExaminationSettingsView
+
+        def patch(value):
+            with tenant_context(self.school):
+                request = self.factory.patch("/x/", {"script_handover_enabled": value}, format="json")
+                request.tenant = self.school
+                force_authenticate(request, user=self.owner)
+                return ExaminationSettingsView.as_view()(request)
+
+        returned = self._return(self._acked()).data
+        refused = patch(False)
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("waiting for the Exam Cell", str(refused.data))
+        self._receive(returned)
+        self.assertEqual(patch(False).status_code, 200)
+
+    def test_a_paper_with_only_an_evaluator_is_refused_for_custody_not_marks(self):
+        from rest_framework import serializers
+
+        from .services import lock_for_schedule_delete
+
+        self._assign(self.ev1)
+        with tenant_context(self.school):
+            from django.db import transaction
+
+            with self.assertRaises(serializers.ValidationError) as caught, transaction.atomic():
+                lock_for_schedule_delete(self.paper_b2)
+        self.assertIn("evaluator assigned", str(caught.exception.detail))

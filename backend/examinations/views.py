@@ -113,13 +113,17 @@ class ExaminationViewSet(viewsets.ModelViewSet):
             # while this delete waits is seen below, and one made later finds the examination gone.
             from rest_framework.exceptions import ValidationError
 
-            from .models import Examination, ScriptBatch
+            from .models import Examination, PaperEvaluation, ScriptBatch
 
             if not list(Examination.objects.select_for_update().filter(pk=exam_id).values_list("pk", flat=True)):
                 raise ValidationError({"non_field_errors": ["This examination was already deleted."]})
             if ScriptBatch.objects.filter(examination_id=exam_id).exists():
                 raise ValidationError({"non_field_errors": [
                     "Answer scripts of this examination have been handed over, so it cannot be deleted. "
+                    "Custody records are kept."]})
+            if PaperEvaluation.objects.filter(examination_id=exam_id).exists():
+                raise ValidationError({"non_field_errors": [
+                    "Evaluators are assigned to papers of this examination, so it cannot be deleted. "
                     "Custody records are kept."]})
             # Empty papers' untouched approval drafts must not block deleting a draft examination.
             release_empty_drafts(list(instance.schedules.select_for_update()), request=self.request)
@@ -445,6 +449,13 @@ class ExaminationSettingsView(APIView):
                     raise ValidationError({"script_handover_enabled": [
                         f"{issued} paper(s) have scripts issued to an evaluator who has not acknowledged them yet. "
                         "Have them acknowledged, or cancel the issue, before switching script handover off."]})
+                from .evaluation import open_return_count
+
+                returning = open_return_count()
+                if returning:
+                    raise ValidationError({"script_handover_enabled": [
+                        f"{returning} return(s) of answer scripts from an evaluator are waiting for the Exam Cell. "
+                        "Receive or cancel them before switching script handover off."]})
             changes = {}
             for field, value in data.items():
                 changes[field] = [str(getattr(row, field)), str(value)]
@@ -630,7 +641,7 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
     def marks(self, request, pk=None):
         schedule = get_object_or_404(ExamSchedule.objects.select_related("examination"), pk=pk)
 
-        if not user_can_access_schedule(request, schedule):
+        if not user_can_access_schedule(request, schedule, marks_entry=True):
             return Response({"error": "You are not authorized to enter marks for this schedule."}, status=status.HTTP_403_FORBIDDEN)
 
         if request.method == "GET":
@@ -683,7 +694,7 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
         from .models import ExamMarkChange
 
         schedule = get_object_or_404(ExamSchedule.objects.select_related("examination"), pk=pk)
-        if not user_can_access_schedule(request, schedule):
+        if not user_can_access_schedule(request, schedule, marks_entry=True):
             return Response({"error": "You are not authorized to enter marks for this schedule."}, status=status.HTTP_403_FORBIDDEN)
         blocked = _marks_blocked(request, schedule)
         if blocked:
@@ -773,7 +784,7 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get", "post"], url_path="component-marks")
     def component_marks(self, request, pk=None):
         schedule = get_object_or_404(ExamSchedule.objects.select_related("examination"), pk=pk)
-        if not user_can_access_schedule(request, schedule):
+        if not user_can_access_schedule(request, schedule, marks_entry=True):
             return Response({"error": "You are not authorized to enter marks for this schedule."}, status=status.HTTP_403_FORBIDDEN)
 
         if request.method == "GET":

@@ -143,6 +143,13 @@ class CaseQuestionPartsTests(PaperFixture):
             resp = self._call(self.teacher, "post", "questions/", data)
             self.assertEqual(resp.status_code, 400, (message, resp.data))
             self.assertIn(message, str(resp.data))
+        # A part's bad options read as a sentence, never as Python's ErrorDetail(...).
+        one_option = [{"body": "A", "marks": "1", "options": [{"text": "only", "is_correct": True}]},
+                      {"body": "B", "marks": "1", "answer": "y"}]
+        resp = self._call(self.teacher, "post", "questions/", case(self.maths, parts=one_option))
+        self.assertEqual(resp.status_code, 400, resp.data)
+        self.assertEqual(str(resp.data["parts"]), "Part i: Give between 2 and 8 options.")
+        self.assertNotIn("ErrorDetail", str(resp.data["parts"]))
 
     def test_parts_are_versioned_with_the_question(self):
         qid = self.create(self.teacher, case(self.maths))

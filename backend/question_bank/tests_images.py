@@ -81,6 +81,28 @@ class UploadTests(ImageFixture):
                 self.assertNotIn(0x8825, exif)
                 self.assertNotIn(0x010F, exif)
 
+    def test_a_phone_photo_is_stored_upright(self):
+        # 40 wide x 30 high in pixels, tagged "rotate 90" (EXIF Orientation 6) as phones do in portrait.
+        picture = Image.new("RGB", (40, 30), (20, 160, 60))
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        out = io.BytesIO()
+        picture.save(out, format="JPEG", exif=exif)
+        qid = self.create(self.teacher, written(self.maths, body="A portrait photo."))
+        resp = self.upload(self.teacher, qid, out.getvalue(), name="photo.jpg", ctype="image/jpeg")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual((resp.data["width"], resp.data["height"]), (30, 40))
+        with tenant_context(self.school):
+            image = QuestionImage.objects.get(pk=resp.data["id"])
+            with image.file.open("rb") as stored, Image.open(stored) as saved:
+                self.assertEqual(saved.size, (30, 40))
+                self.assertNotIn(0x0112, saved.getexif())
+
+    def test_the_question_bank_leaves_pillows_global_size_limit_alone(self):
+        from . import images  # noqa: F401  (importing it must not change the process-wide setting)
+
+        self.assertGreater(Image.MAX_IMAGE_PIXELS or 0, images.MAX_SIDE * images.MAX_SIDE * 4)
+
     def test_only_real_png_and_jpeg_within_the_limits(self):
         qid = self.create(self.teacher, written(self.maths, body="Refusals."))
         cases = [
