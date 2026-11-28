@@ -1,4 +1,4 @@
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
 from .models import (
@@ -141,17 +141,26 @@ class ExamScheduleCreateUpdateSerializer(serializers.ModelSerializer):
         validate_exam_schedule(
             examination=examination, subject=subject, section=section, academic_year=academic_year,
             date=date, start_time=start_time, end_time=end_time, period=period, room=room,
-            exclude_id=instance.id if instance else None,
+            exclude_id=instance.id if instance else None, instance=instance,
         )
         return attrs
 
+    DUPLICATE_MESSAGE = "A schedule already exists for this examination/subject/section."
+
     def create(self, validated_data):
         try:
-            return ExamSchedule.objects.create(**validated_data)
+            with transaction.atomic():  # a savepoint, so the caller's transaction stays usable
+                return ExamSchedule.objects.create(**validated_data)
         except IntegrityError:
-            raise serializers.ValidationError(
-                {"non_field_errors": ["A schedule already exists for this examination/subject/section."]}
-            )
+            raise serializers.ValidationError({"non_field_errors": [self.DUPLICATE_MESSAGE]})
+
+    def update(self, instance, validated_data):
+        # Moving a paper onto an examination/subject/section that already has one hit the unique rule as a 500.
+        try:
+            with transaction.atomic():
+                return super().update(instance, validated_data)
+        except IntegrityError:
+            raise serializers.ValidationError({"non_field_errors": [self.DUPLICATE_MESSAGE]})
 
 
 class StudentComponentMarkInputSerializer(serializers.Serializer):
