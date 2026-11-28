@@ -41,7 +41,7 @@ def staff_for(user):
 def is_owner(user):
     from roles.models import UserRole
 
-    return bool(getattr(user, "is_superuser", False)) or UserRole.objects.filter(user=user, role__slug="owner").exists()
+    return bool(getattr(user, "is_superuser", False)) or UserRole.objects.filter(user=user, role__slug="owner", is_active=True).exists()
 
 
 def has_perm(request, codename):

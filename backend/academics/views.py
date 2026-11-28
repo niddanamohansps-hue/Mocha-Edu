@@ -326,7 +326,7 @@ class CalendarEventViewSet(viewsets.ModelViewSet):
             return queryset.none()
 
         from roles.models import UserRole
-        user_roles = list(UserRole.objects.filter(user=user).select_related("role"))
+        user_roles = list(UserRole.objects.filter(user=user, is_active=True).select_related("role"))
         has_manage = any(
             ur.role.slug == "owner" or ur.role.permissions.filter(codename="manage_calendar_events").exists()
             for ur in user_roles

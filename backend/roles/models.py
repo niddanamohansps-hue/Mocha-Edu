@@ -32,6 +32,13 @@ class Role(models.Model):
         return self.name
 
 
+class ActiveUserRoleManager(models.Manager):
+    """Secondary model manager returning only active UserRole assignments."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(is_active=True)
+
+
 class UserRole(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 
@@ -51,6 +58,9 @@ class UserRole(models.Model):
 
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = models.Manager()
+    active = ActiveUserRoleManager()
 
     class Meta:
         unique_together = ("user", "role")

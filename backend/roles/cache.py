@@ -1,21 +1,18 @@
 """
-Cached lookup of what a user's roles grant in the current school.
+Authoritative PostgreSQL role permission evaluation with request-level memoization.
 
-HasPermission used to run one query for the user's roles and one more per role on every check, and many
-views check several permissions per request. role_permissions() answers all of them from:
+role_permissions() answers authorization checks from:
+1. the request itself (memoized on request._edusekai_role_permissions, computed at most once per request),
+2. computed strictly from PostgreSQL (_from_database) using active UserRole assignments and committed Role grants.
 
-1. the request itself (computed at most once per request), then
-2. the shared cache for PERMISSION_CACHE_SECONDS, keyed by school, a per-school version and the user.
-
-Any change to roles, role grants or role assignments bumps the school's version (see the signals below),
-so a revoked permission stops working on the very next request. If the cache is unavailable, the answer is
-computed from the database as before: a cache failure never grants anything.
+PostgreSQL is the sole authorization authority: shared Redis permission payloads are never read
+or used to grant access. A broken or recovering Redis cache cannot grant stale permissions.
 """
 import logging
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models.signals import m2m_changed, post_delete, post_save
 
 logger = logging.getLogger(__name__)
@@ -33,54 +30,56 @@ def _version_key(schema):
 
 
 def _from_database(user):
-    """{role_slug: frozenset(codenames)} for every role the user holds in the current school."""
+    """{role_slug: frozenset(codenames)} for every active role the user holds in the current school."""
     from .models import Role, UserRole
 
-    slugs = list(UserRole.objects.filter(user=user).values_list("role__slug", flat=True).distinct())
+    slugs = list(
+        UserRole.objects.filter(user=user, is_active=True)
+        .values_list("role__slug", flat=True)
+        .distinct()
+    )
+    if not slugs:
+        return {}
+
     granted = {slug: set() for slug in slugs}
-    for slug, codename in Role.objects.filter(slug__in=slugs, permissions__isnull=False).values_list(
-        "slug", "permissions__codename"
-    ):
+    for slug, codename in Role.objects.filter(
+        slug__in=slugs, permissions__isnull=False
+    ).values_list("slug", "permissions__codename"):
         granted[slug].add(codename)
     return {slug: frozenset(codes) for slug, codes in granted.items()}
 
 
 def role_permissions(request):
-    """What each of the request user's roles grants here. Empty when the user holds no role."""
-    holder = getattr(request, "_request", request)  # the same answer for the DRF and the Django request
+    """
+    What each of the request user's active roles grants in the current tenant.
+    Empty when the user holds no active roles or is unauthenticated.
+    Authoritative from PostgreSQL, memoized on the request object for intra-request reuse.
+    """
+    holder = getattr(request, "_request", request)  # Handle DRF Request vs Django HttpRequest
     memo = getattr(holder, _REQUEST_ATTR, None)
     schema = connection.schema_name
     if memo is not None and memo[0] == schema:
         return memo[1]
 
-    user = request.user
-    seconds = _seconds()
-    result = None
-    key = None
-    if seconds > 0:
-        try:
-            version = cache.get(_version_key(schema), 0)
-            key = f"perm:{schema}:{version}:{user.pk}"
-            cached = cache.get(key)
-            if cached is not None:
-                result = {slug: frozenset(codes) for slug, codes in cached}
-        except Exception:  # a broken cache must never block or grant access
-            logger.warning("Permission cache unavailable; reading from the database.", exc_info=True)
-            key = None
-    if result is None:
-        result = _from_database(user)
-        if key is not None:
-            try:
-                cache.set(key, [(slug, sorted(codes)) for slug, codes in result.items()], seconds)
-            except Exception:
-                logger.warning("Could not store permissions in the cache.", exc_info=True)
+    user = getattr(request, "user", None)
+    if not user or not getattr(user, "is_authenticated", False):
+        result = {}
+        setattr(holder, _REQUEST_ATTR, (schema, result))
+        return result
+
+    # Authoritative evaluation from PostgreSQL; let database errors propagate fail-closed
+    result = _from_database(user)
 
     setattr(holder, _REQUEST_ATTR, (schema, result))
     return result
 
 
 def forget_school_permissions(schema=None):
-    """Make every cached answer for this school stale (the version moves on; old keys simply expire)."""
+    """
+    Bumps the school's version key in Redis if cache is configured.
+    Retained for backward compatibility with external callers and signals;
+    authorization decisions do not rely on Redis.
+    """
     if _seconds() <= 0:
         return
     key = _version_key(schema or connection.schema_name)
@@ -88,19 +87,31 @@ def forget_school_permissions(schema=None):
         if not cache.add(key, 1, None):
             cache.incr(key)
     except Exception:
-        logger.warning("Could not invalidate cached permissions.", exc_info=True)
+        logger.warning("Could not invalidate cached permissions version in Redis.", exc_info=True)
 
 
 def _connect_signals():
     from .models import Permission, Role, UserRole
 
-    def changed(**kwargs):
-        forget_school_permissions()
+    def on_model_changed(**kwargs):
+        schema = connection.schema_name
+        try:
+            transaction.on_commit(lambda: forget_school_permissions(schema))
+        except Exception:
+            forget_school_permissions(schema)
+
+    def on_m2m_changed(action, **kwargs):
+        if action in ["post_add", "post_remove", "post_clear"]:
+            schema = connection.schema_name
+            try:
+                transaction.on_commit(lambda: forget_school_permissions(schema))
+            except Exception:
+                forget_school_permissions(schema)
 
     for model in (Role, UserRole, Permission):
-        post_save.connect(changed, sender=model, dispatch_uid=f"perm-cache-save-{model.__name__}", weak=False)
-        post_delete.connect(changed, sender=model, dispatch_uid=f"perm-cache-delete-{model.__name__}", weak=False)
-    m2m_changed.connect(changed, sender=Role.permissions.through, dispatch_uid="perm-cache-grants", weak=False)
+        post_save.connect(on_model_changed, sender=model, dispatch_uid=f"perm-cache-save-{model.__name__}", weak=False)
+        post_delete.connect(on_model_changed, sender=model, dispatch_uid=f"perm-cache-delete-{model.__name__}", weak=False)
+    m2m_changed.connect(on_m2m_changed, sender=Role.permissions.through, dispatch_uid="perm-cache-grants", weak=False)
 
 
 _connect_signals()

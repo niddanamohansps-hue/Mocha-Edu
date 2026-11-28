@@ -72,7 +72,7 @@ def _remind(sub, kind, when, days=0):
     from roles.models import UserRole
 
     with tenant_context(sub.organization):
-        owners = list(UserRole.objects.filter(role__slug="owner").values_list("user_id", flat=True))
+        owners = list(UserRole.objects.filter(role__slug="owner", is_active=True).values_list("user_id", flat=True))
         if owners:
             notify_many(recipient_user_ids=owners, title=title, body=body, category="billing", link="/dashboard/billing")
         if sub.organization.email:

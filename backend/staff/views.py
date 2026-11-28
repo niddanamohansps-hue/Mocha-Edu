@@ -1,6 +1,8 @@
 from rest_framework import viewsets, permissions, status
+from rest_framework.decorators import action
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from django.db import connection, transaction
 from core.pagination import StandardResultsPagination
 from .models import StaffMember, Instructor
 from .serializers import (
@@ -30,9 +32,53 @@ class StaffMemberViewSet(viewsets.ModelViewSet):
             return [permissions.IsAuthenticated(), HasPermission("add_staff")]
         if self.action in ["update", "partial_update"]:
             return [permissions.IsAuthenticated(), HasPermission("change_staff")]
-        if self.action == "destroy":
+        if self.action in ["destroy", "terminate"]:
             return [permissions.IsAuthenticated(), HasPermission("delete_staff")]
         return [permissions.IsAuthenticated(), HasPermission("view_staff")]
+
+    @action(
+        detail=True,
+        methods=["post"],
+        permission_classes=[permissions.IsAuthenticated, HasPermission("delete_staff")],
+    )
+    def terminate(self, request, pk=None):
+        staff_member = self.get_object()
+        user_id = staff_member.profile.user_id if staff_member.profile else None
+        schema = connection.schema_name
+        revoke_all_roles = request.data.get("revoke_all_roles", True)
+
+        with transaction.atomic():
+            staff_member.is_active = False
+            staff_member.save(update_fields=["is_active"])
+
+            if user_id:
+                from roles.models import UserRole
+                from roles.cache import forget_school_permissions
+                from django.core.cache import cache
+
+                if revoke_all_roles:
+                    UserRole.objects.filter(user_id=user_id).exclude(role__slug="owner").update(is_active=False)
+                else:
+                    STAFF_ROLE_SLUGS = [
+                        "staff", "instructor", "admin", "principal", "accountant", "librarian"
+                    ]
+                    UserRole.objects.filter(user_id=user_id, role__slug__in=STAFF_ROLE_SLUGS).update(is_active=False)
+
+                def invalidate_cache():
+                    forget_school_permissions(schema)
+                    try:
+                        version = cache.get(f"permver:{schema}", 0)
+                        cache.delete(f"perm:{schema}:{version}:{user_id}")
+                    except Exception:
+                        pass
+
+                transaction.on_commit(invalidate_cache)
+
+        log_action(request, action="terminate_staff", model_name="StaffMember", object_id=staff_member.id)
+        return Response(
+            {"status": "Staff member terminated and tenant permissions revoked."},
+            status=status.HTTP_200_OK,
+        )
 
     def get_serializer_class(self):
         if self.action in ["update", "partial_update"]:

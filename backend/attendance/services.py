@@ -89,7 +89,7 @@ def is_owner(request):
     tenant = getattr(request, "tenant", None)
     if not tenant or tenant.schema_name == "public":
         return False
-    return UserRole.objects.filter(user=request.user, role__slug="owner").exists()
+    return UserRole.objects.filter(user=request.user, role__slug="owner", is_active=True).exists()
 
 
 def user_can_access_section(request, section_id):

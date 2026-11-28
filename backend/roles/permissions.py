@@ -3,12 +3,13 @@ from rest_framework import permissions
 
 class HasPermission(permissions.BasePermission):
     """
-    Checks if the user has the required permission 'codename'.
-    Usage: permission_classes = [HasPermission('edit_grade')]
+    Checks if the user has the required permission 'codename' (or any of the codenames if multiple are provided).
+    Usage: permission_classes = [HasPermission('edit_grade')] or [HasPermission('activate_student_portal', 'change_student')]
     """
 
-    def __init__(self, required_permission):
-        self.required_permission = required_permission
+    def __init__(self, *required_permissions):
+        self.required_permissions = required_permissions
+        self.required_permission = required_permissions[0] if required_permissions else None
 
     def __call__(self):
         return self
@@ -30,7 +31,7 @@ class HasPermission(permissions.BasePermission):
         # But wait! Permission checks happen BEFORE the view.
         # Let's rely on the user's role in the DB.
 
-        requested_active_role = request.query_params.get("active_role")
+        requested_active_role = getattr(request, "query_params", getattr(request, "GET", {})).get("active_role")
 
         from roles.cache import OWNER, role_permissions
 
@@ -40,13 +41,22 @@ class HasPermission(permissions.BasePermission):
         if not granted:
             return False
 
-        # A role named in the request is checked alone; owner passes everything.
-        if requested_active_role in granted:
-            if requested_active_role == OWNER:
+        # If an active role is explicitly supplied by the caller, validate it strictly.
+        # An invalid, unheld, or forged active role must fail closed and NEVER fall back
+        # to the union of all held roles (privilege-boundary protection).
+        if requested_active_role is not None and str(requested_active_role).strip() != "":
+            cleaned_role = str(requested_active_role).strip()
+            if cleaned_role not in granted:
+                return False
+            if cleaned_role == OWNER:
                 return True
-            return self.required_permission in granted[requested_active_role]
+            return any(perm in granted[cleaned_role] for perm in self.required_permissions)
 
-        # Otherwise any of the user's roles may grant it.
+        # Ambient fallback when active_role is genuinely omitted or empty:
+        # Any of the user's held roles may grant the permission; owner passes everything.
         if OWNER in granted:
             return True
-        return any(self.required_permission in codes for codes in granted.values())
+        return any(
+            any(perm in codes for perm in self.required_permissions)
+            for codes in granted.values()
+        )

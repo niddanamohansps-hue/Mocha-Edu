@@ -421,7 +421,12 @@ def holders_of(codename, exclude=None):
     """Users of this school whose roles grant ``codename`` (the owner always does)."""
     from roles.models import UserRole
 
-    ids = set(UserRole.objects.filter(Q(role__slug="owner") | Q(role__permissions__codename=codename)).values_list("user_id", flat=True))
+    ids = set(
+        UserRole.objects.filter(
+            Q(role__slug="owner") | Q(role__permissions__codename=codename),
+            is_active=True,
+        ).values_list("user_id", flat=True)
+    )
     ids.discard(exclude)
     return ids
 

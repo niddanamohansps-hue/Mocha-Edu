@@ -60,6 +60,29 @@ class PermissionCacheTests(TransactionTestCase):
         self.assertTrue(self._allowed("view_student", active_role="teacher-x"))
         self.assertFalse(self._allowed("view_fees", active_role="teacher-x"))  # a named role is checked alone
 
+    def test_invalid_active_role_fails_closed(self):
+        """An invalid or unheld active_role must fail closed and never fall back to other held roles."""
+        # User holds teacher-x (view_student) and clerk-x (view_fees)
+        self.assertTrue(self._allowed("view_student", active_role="teacher-x"))
+        self.assertFalse(self._allowed("view_fees", active_role="teacher-x"))
+
+        self.assertTrue(self._allowed("view_fees", active_role="clerk-x"))
+        self.assertFalse(self._allowed("view_student", active_role="clerk-x"))
+
+        # Invalid active_role must fail closed for both permissions
+        self.assertFalse(self._allowed("view_student", active_role="invalid-role-slug"))
+        self.assertFalse(self._allowed("view_fees", active_role="invalid-role-slug"))
+
+        # Unheld active_role must fail closed
+        self.assertFalse(self._allowed("view_student", active_role="principal-x"))
+
+        # Empty active_role preserves ambient multi-role union
+        self.assertTrue(self._allowed("view_student", active_role=""))
+
+        # Omitted active_role preserves ambient multi-role union
+        self.assertTrue(self._allowed("view_student"))
+        self.assertTrue(self._allowed("view_fees"))
+
     def test_owner_passes_everything(self):
         with tenant_context(self.school):
             owner, _ = Role.objects.get_or_create(slug="owner", defaults={"name": "Owner", "is_system_role": True})
@@ -70,10 +93,13 @@ class PermissionCacheTests(TransactionTestCase):
         self.assertFalse(self._allowed("view_student", school=self.other))
 
     def test_a_cache_hit_needs_no_query(self):
-        self.assertTrue(self._allowed("view_student"))
-        with CaptureQueriesContext(connection) as ctx:
-            self.assertTrue(self._allowed("view_fees"))
-        self.assertEqual(len(ctx.captured_queries), 0, [q["sql"] for q in ctx.captured_queries])
+        request = RequestFactory().get("/x/")
+        request.user, request.tenant, request.query_params = self.user, self.school, {}
+        with tenant_context(self.school):
+            self.assertTrue(HasPermission("view_student").has_permission(request, None))
+            with CaptureQueriesContext(connection) as ctx:
+                self.assertTrue(HasPermission("view_fees").has_permission(request, None))
+            self.assertEqual(len(ctx.captured_queries), 0, [q["sql"] for q in ctx.captured_queries])
 
     def _queries_for_checks(self, codes):
         """Queries one fresh request needs for these checks (cold cache)."""
