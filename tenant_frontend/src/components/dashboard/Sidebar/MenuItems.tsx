@@ -240,6 +240,7 @@ export const getMenuItems = (
     }
     if (options.evaluators) {
         logisticsChildren.push({ label: "Evaluators", href: "/dashboard/examinations/evaluators" });
+        logisticsChildren.push({ label: "Script Shortfalls", href: "/dashboard/examinations/shortfalls" });
     }
     if (options.myEvaluation) {
         logisticsChildren.push({ label: "My Evaluation", href: "/dashboard/examinations/my-evaluation" });
@@ -594,7 +595,7 @@ const CHILD_ORDER: Record<string, string[]> = {
     Examinations: ["Setup & Rules", "Question Papers", "Exam Day Logistics", "Marks & Results"],
     "Setup & Rules": ["Exam Schedule", "Grading", "Term Weightage", "Co-scholastic"],
     "Question Papers": ["Question Bank", "Questions to Review", "Paper Builder"],
-    "Exam Day Logistics": ["Rooms & Invigilators", "Admit Cards", "Exam Duties", "Room Reports", "Script Inbox", "Evaluators", "My Evaluation", "Malpractice"],
+    "Exam Day Logistics": ["Rooms & Invigilators", "Admit Cards", "Exam Duties", "Room Reports", "Script Inbox", "Evaluators", "Script Shortfalls", "My Evaluation", "Malpractice"],
     "Marks & Results": [
         "Marks Entry", "Marks Progress", "Marks Approval", "Mark Sheets", "Moderation",
         "My Exams", "Results", "Rank List", "Analytics", "Supplementary", "Rechecks",

@@ -3,7 +3,7 @@ import axiosInstance from "@/lib/axios";
 import { toast } from "sonner";
 import { allocationError } from "@/hooks/useExamAllocation";
 import type { ScriptCounts } from "@/types/ScriptHandover";
-import type { EvaluationRow, EvaluationStatus, MyEvaluation, PaperEvaluation } from "@/types/Evaluation";
+import type { EvaluationRow, EvaluationStatus, MyEvaluation, PaperEvaluation, Shortfall } from "@/types/Evaluation";
 
 const KEY = "exam-evaluation";
 const BASE = "/examinations";
@@ -86,3 +86,56 @@ export const useAcknowledgeScripts = () =>
         "Scripts acknowledged",
         "Could not acknowledge the scripts",
     );
+
+// --- C3: returning scripts, and shortfalls ---
+
+export const useReturnScripts = () =>
+    useEvaluationMutation(
+        ({ id, ...v }: { id: string; version: number; request_key: string; counts: ScriptCounts; note: string }) =>
+            post(`${BASE}/exam-evaluations/${id}/return/`, v),
+        "Scripts returned to the Exam Cell",
+        "Could not return the scripts",
+    );
+
+export const useCancelReturn = () =>
+    useEvaluationMutation(
+        ({ id, ...v }: { id: string; return: string; version: number; request_key: string; reason: string }) =>
+            post(`${BASE}/exam-evaluations/${id}/cancel-return/`, v),
+        "Return cancelled",
+        "Could not cancel the return",
+    );
+
+export const useReceiveReturn = () =>
+    useEvaluationMutation(
+        ({ id, ...v }: { id: string; return: string; version: number; request_key: string; counts: ScriptCounts; note: string }) =>
+            post(`${BASE}/exam-evaluations/${id}/receive-return/`, v),
+        "Returned scripts received",
+        "Could not receive the scripts",
+    );
+
+export const useShortfalls = (examination: string | null, status: "open" | "resolved" | "") =>
+    useQuery({
+        queryKey: [KEY, "shortfalls", examination, status],
+        queryFn: async () =>
+            (
+                await axiosInstance.get<{ can_resolve: boolean; results: Shortfall[] }>(`${BASE}/script-shortfalls/`, {
+                    params: { ...(examination ? { examination } : {}), ...(status ? { status } : {}) },
+                })
+            ).data,
+    });
+
+export const useResolveShortfall = () => {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: async ({ id, ...v }: { id: string; resolution: string; note: string }) =>
+            (await axiosInstance.post<Shortfall>(`${BASE}/script-shortfalls/${id}/resolve/`, v)).data,
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: [KEY] });
+            toast.success("Shortfall resolved");
+        },
+        onError: (error: unknown) => {
+            queryClient.invalidateQueries({ queryKey: [KEY] });
+            toast.error(allocationError(error, "Could not resolve the shortfall"));
+        },
+    });
+};

@@ -19,7 +19,16 @@ EvaluationIssue rows:
               class against that issue (BD-C2-6), left open for C3. Missing scripts stay counted as issued, so they
               are never issued again.
 
-The evaluation's ``state`` summarises its live (not cancelled) issues: none -> assigned; one open -> issued; else
+    return    (C3) only the evaluator, by their current login, hands back everything they hold, in one return per
+              paper (a supplementary one after a later issue). Each class at most what they hold; fewer needs a note.
+              A return always closes their custody (it records what they held), and while it waits they may cancel it
+              with a reason. They can enter the paper's marks while they hold scripts (BD-C3-1).
+    receive   (C3) an assigner other than the evaluator receives the open return with the counts that arrived, each at
+              most what was returned; a difference needs a note. Shortfalls are recorded then, against that return:
+              ``return_short_*`` (held, not returned) and ``return_missing_*`` (returned, not received).
+
+The evaluation's ``state`` summarises its live (not cancelled) issues and returns: none -> assigned; one open issue
+-> issued; an open return -> returned; scripts all returned and received -> received_back; else
 partially_acknowledged if any issue came up short, otherwise acknowledged. Its ``issued`` / ``acknowledged`` fields
 describe the original issue only (older clients) and are never added to.
 
@@ -36,7 +45,8 @@ from django.utils import timezone
 from . import booking
 from .handover import CLASSES, HandoverError, _count, _key, _lock_settings_enabled, _text, _version
 from .models import (
-    EvaluationEvent, EvaluationIssue, ExamInvigilation, ExamSchedule, ExamSeat, PaperEvaluation, ScriptBatch,
+    EvaluationEvent, EvaluationIssue, EvaluationReturn, ExamInvigilation, ExamSchedule, ExamSeat, PaperEvaluation,
+    ScriptBatch,
     ScriptBatchLine, ScriptDiscrepancy,
 )
 
@@ -51,6 +61,7 @@ class Actor:
         self.id = getattr(user, "id", None)
         self.name = user.get_username() if getattr(user, "is_authenticated", False) else ""
         self.assigner = assigner or manager
+        self.manager = manager
         self.viewer = viewer or self.assigner
 
 
@@ -112,12 +123,43 @@ def outstanding(ev, held_counts):
     return {c: max(0, held_counts[c] - issued[c]) for c in CLASSES}
 
 
+def acknowledged_totals(ev):
+    """What the evaluator acknowledged receiving, over live issues."""
+    out = _zero()
+    for got in ev.issues.filter(state__in=ACK_STATES).values_list("acknowledged", flat=True):
+        for c in CLASSES:
+            out[c] += int((got or {}).get(c, 0))
+    return out
+
+
+def returned_held(ev):
+    """What live returns closed: each records everything the evaluator held when they returned."""
+    out = _zero()
+    for held_counts in ev.returns.exclude(state=EvaluationReturn.State.CANCELLED).values_list("held", flat=True):
+        for c in CLASSES:
+            out[c] += int(held_counts.get(c, 0))
+    return out
+
+
+def holding(ev):
+    """C3: scripts the evaluator holds now - acknowledged and not yet handed back in a live return."""
+    if ev is None:
+        return _zero()
+    acked, closed = acknowledged_totals(ev), returned_held(ev)
+    return {c: max(0, acked[c] - closed[c]) for c in CLASSES}
+
+
 def summary_state(ev):
     live = [s for s in ev.issues.values_list("state", flat=True) if s != EvaluationIssue.State.CANCELLED]
     if EvaluationIssue.State.ISSUED in live:
         return PaperEvaluation.State.ISSUED
     if not live:
         return PaperEvaluation.State.ASSIGNED
+    returns = [s for s in ev.returns.values_list("state", flat=True) if s != EvaluationReturn.State.CANCELLED]
+    if EvaluationReturn.State.RETURNED in returns:
+        return PaperEvaluation.State.RETURNED
+    if returns and not sum(holding(ev).values()):
+        return PaperEvaluation.State.RECEIVED_BACK
     if EvaluationIssue.State.PARTIALLY_ACKNOWLEDGED in live:
         return PaperEvaluation.State.PARTIALLY_ACKNOWLEDGED
     return PaperEvaluation.State.ACKNOWLEDGED
@@ -182,6 +224,16 @@ def issue_dict(i):
     }
 
 
+def return_dict(r):
+    return {
+        "id": str(r.pk), "number": r.number, "kind": r.kind, "state": r.state, "version": r.version,
+        "held": r.held, "counts": r.counts, "note": r.note, "returned_by": r.returned_by_name, "returned_at": r.returned_at,
+        "received": r.received, "receipt_note": r.receipt_note, "received_by": r.received_by_name,
+        "received_at": r.received_at, "cancellation_reason": r.cancellation_reason, "cancelled_by": r.cancelled_by_name,
+        "cancelled_at": r.cancelled_at,
+    }
+
+
 def _is_evaluator(actor, ev):
     if not actor or not actor.id:
         return False
@@ -201,6 +253,8 @@ def evaluation_dict(ev, actor=None, held_counts=None):
             if i.acknowledged:
                 acked[c] += int(i.acknowledged.get(c, 0))
     open_issue = next((i for i in issues if i.state == EvaluationIssue.State.ISSUED), None)
+    returns = list(ev.returns.order_by("number"))
+    open_return = next((r for r in returns if r.state == EvaluationReturn.State.RETURNED), None)
     current = getattr(ev.evaluator.profile, "user_id", None)
     body = {
         "id": str(ev.pk), "schedule": str(ev.schedule_id), "state": ev.state, "version": ev.version,
@@ -214,6 +268,9 @@ def evaluation_dict(ev, actor=None, held_counts=None):
         "acknowledged_at": ev.acknowledged_at,
         "issues": [issue_dict(i) for i in issues],
         "open_issue": str(open_issue.pk) if open_issue else None,
+        "returns": [return_dict(r) for r in returns],
+        "open_return": str(open_return.pk) if open_return else None,
+        "holding": holding(ev),
         "issued_total": issued, "acknowledged_total": acked,
         "you_are_evaluator": _is_evaluator(actor, ev),
     }
@@ -229,7 +286,17 @@ def _paper_info(s):
 
 
 def _with_issues(qs):
-    return qs.select_related("evaluator__profile").prefetch_related("issues")
+    return qs.select_related("evaluator__profile").prefetch_related("issues", "returns")
+
+
+def marking(schedule_id):
+    """C3: marks entered for a paper (a mark or marked absent) against the students seated for it."""
+    from .models import ExamMark
+
+    expected = ExamSeat.objects.filter(schedule_id=schedule_id).values("student_id").distinct().count()
+    entered = ExamMark.objects.filter(exam_schedule_id=schedule_id).filter(
+        Q(marks_obtained__isnull=False) | Q(is_absent=True)).count()
+    return {"entered": entered, "expected": expected}
 
 
 def papers(examination_id, actor):
@@ -260,7 +327,7 @@ def _mine_qs(actor):
 def mine(actor):
     qs = _with_issues(_mine_qs(actor).select_related("schedule__subject", "schedule__section",
                                                        "schedule__examination")).order_by("-assigned_at")
-    return [{"paper": _paper_info(e.schedule),
+    return [{"paper": _paper_info(e.schedule), "marking": marking(e.schedule_id),
              "evaluation": evaluation_dict(e, actor, held(e.schedule_id)["counts"])} for e in qs]
 
 
@@ -269,9 +336,33 @@ def waiting_for(actor):
 
 
 def for_schedule(schedule_id):
-    """For the marks page (BD-C2-4): who is assigned, if anyone. Information only."""
+    """For the marks page (BD-C2-4): who is assigned, if anyone, and (C3) whether scripts are still with them."""
     ev = PaperEvaluation.objects.filter(schedule_id=schedule_id).first()
-    return {"evaluator": ev.evaluator_name, "state": ev.state} if ev else None
+    if ev is None:
+        return None
+    return {"evaluator": ev.evaluator_name, "state": ev.state, "scripts_with_evaluator": sum(holding(ev).values()),
+            "return_waiting": ev.returns.filter(state=EvaluationReturn.State.RETURNED).exists()}
+
+
+def may_enter_marks(user_id, schedule_id):
+    """BD-C3-1: the paper's assigned evaluator (by their current and recorded login) while they hold its scripts."""
+    if not user_id:
+        return False
+    ev = (PaperEvaluation.objects.filter(schedule_id=schedule_id, evaluator__profile__user_id=user_id,
+                                         evaluator_user_id=user_id).prefetch_related("issues", "returns").first())
+    return ev is not None and sum(holding(ev).values()) > 0
+
+
+def evaluator_schedule_ids(user_id):
+    """Papers whose scripts this person holds as evaluator now (for their paper list)."""
+    if not user_id:
+        return []
+    out = []
+    for ev in PaperEvaluation.objects.filter(evaluator__profile__user_id=user_id, evaluator_user_id=user_id,
+                                             state__in=["acknowledged", "partially_acknowledged", "issued"]):
+        if sum(holding(ev).values()):
+            out.append(ev.schedule_id)
+    return out
 
 
 def history(ev):
@@ -305,7 +396,16 @@ def publication_counts(examination_id):
             unissued += 1
     waiting = EvaluationIssue.objects.filter(evaluation__examination_id=examination_id,
                                              state=EvaluationIssue.State.ISSUED).count()
-    return {"papers_not_fully_issued": unissued, "issues_awaiting_acknowledgment": waiting}
+    # C3 (warnings only): papers whose scripts are not back with the Exam Cell, and shortfalls still open.
+    not_back = sum(1 for ev in evaluations.values()
+                   if ev.state == PaperEvaluation.State.RETURNED or sum(holding(ev).values()))
+    from .models import ScriptDiscrepancy
+
+    open_shortfalls = ScriptDiscrepancy.objects.filter(
+        Q(evaluation__examination_id=examination_id) | Q(line__schedule__examination_id=examination_id),
+        status=ScriptDiscrepancy.Status.OPEN).count()
+    return {"papers_not_fully_issued": unissued, "issues_awaiting_acknowledgment": waiting,
+            "papers_scripts_not_returned": not_back, "open_shortfalls": open_shortfalls}
 
 
 # --- writes -----------------------------------------------------------------------------------------------------
@@ -331,14 +431,16 @@ def _lock(evaluation_id=None, schedule=None):
                       .filter(schedule=schedule).first())
 
 
-def _replayed(ev, key, actions, issue_id=None):
+def _replayed(ev, key, actions, issue_id=None, return_id=None):
     """M1: True when ``key`` already did this action on this record (answer from it); 409 when it was used for
-    anything else - another action, another issue, or another evaluation. Call after the permission check."""
-    used = EvaluationEvent.objects.filter(request_key=key).values("evaluation_id", "action", "issue_id").first()
+    anything else - another action, another issue or return, or another evaluation. Call after the permission check."""
+    used = (EvaluationEvent.objects.filter(request_key=key)
+            .values("evaluation_id", "action", "issue_id", "evaluation_return_id").first())
     if used is None:
         return False
     if (ev is None or used["evaluation_id"] != ev.pk or used["action"] not in actions
-            or (issue_id is not None and used["issue_id"] != issue_id)):
+            or (issue_id is not None and used["issue_id"] != issue_id)
+            or (return_id is not None and used["evaluation_return_id"] != return_id)):
         raise HandoverError("This request key was already used for a different request. Reload and try again.",
                             status=409, code="request_key_reused")
     return True
@@ -356,15 +458,46 @@ def _must_assign(actor):
                             code="not_an_assigner")
 
 
-def _event(ev, action, from_state, *, actor, key, issue=None, note="", metadata=None):
+def _event(ev, action, from_state, *, actor, key, issue=None, ret=None, note="", metadata=None):
     EvaluationEvent.objects.create(
-        evaluation=ev, issue=issue, action=action, from_state=from_state, to_state=ev.state, version=ev.version,
+        evaluation=ev, issue=issue, evaluation_return=ret, action=action, from_state=from_state, to_state=ev.state,
+        version=ev.version,
         request_key=key, actor_user_id=actor.id, actor_name=actor.name, note=note, metadata=metadata or {},
     )
 
 
 def _audit(request, action, ev, changes):
     booking.audit_required(request, action, "PaperEvaluation", str(ev.pk), changes)
+
+
+def _return_id(data):
+    raw = data.get("return")
+    if raw in (None, ""):
+        return None
+    if not _is_uuid(raw):
+        raise HandoverError("This return was not found.", status=404, code="not_found")
+    import uuid
+
+    return uuid.UUID(str(raw))
+
+
+def _open_return(ev, return_id):
+    r = ev.returns.filter(state=EvaluationReturn.State.RETURNED).first()
+    if r is None:
+        return None
+    if return_id is not None and r.pk != return_id:
+        raise HandoverError("That return is no longer waiting for the Exam Cell. Reload and try again.", status=409,
+                            code="invalid_state")
+    return r
+
+
+def _must_be_evaluator(actor, ev, verb):
+    current, _active = _login(ev.evaluator)
+    if not actor.id or actor.id not in (current, ev.evaluator_user_id):
+        raise HandoverError(f"Only the assigned evaluator can {verb}.", status=403, code="not_the_evaluator")
+    if current != ev.evaluator_user_id:  # M6
+        raise HandoverError("The evaluator's login has changed since they were assigned. Ask the Exam Cell to "
+                            "assign the evaluator again.", status=409, code="evaluator_login_changed")
 
 
 def _issue_id(data):
@@ -613,4 +746,153 @@ def acknowledge(evaluation_id, data, *, actor, request=None):
     _audit(request, f"exam_scripts_{action}", ev, {"issue": str(target.pk), "number": target.number,
                                                     "issued": target.counts, "acknowledged": got,
                                                     "missing_classes": len(short)})
+    return ev, False
+
+
+# --- C3: returning scripts to the Exam Cell ---------------------------------------------------------------------
+
+
+@transaction.atomic
+def return_scripts(evaluation_id, data, *, actor, request=None):
+    """The evaluator hands back everything they hold, in one return (supplementary after a later issue)."""
+    key = _key(data.get("request_key"))
+    version = _version(data.get("version"))
+    _, ev = _lock(evaluation_id=evaluation_id)
+    _must_be_evaluator(actor, ev, "return these scripts")
+    if _replayed(ev, key, (EvaluationEvent.Action.RETURNED,)):
+        return ev, True
+    _check_version(ev, version)
+    if ev.issues.filter(state=EvaluationIssue.State.ISSUED).exists():
+        raise HandoverError("Acknowledge the scripts waiting for you before returning any.", status=409,
+                            code="invalid_state")
+    if ev.returns.filter(state=EvaluationReturn.State.RETURNED).exists():
+        raise HandoverError("Your last return is still waiting for the Exam Cell.", status=409, code="invalid_state")
+    holds = holding(ev)
+    if not sum(holds.values()):
+        raise HandoverError("You hold no scripts for this paper.", status=409, code="nothing_held")
+    raw = data.get("counts")
+    if not isinstance(raw, dict):
+        raise HandoverError("Give the number of scripts you are returning in each class.")
+    counts = {c: _count(raw.get(c), f"The {c} count") for c in CLASSES}
+    for c in CLASSES:
+        if counts[c] > holds[c]:
+            raise HandoverError(f"More {c} scripts are returned than you hold ({holds[c]}).", code="over_held")
+    if not sum(counts.values()):
+        raise HandoverError("Return at least one script, or ask the Exam Cell how to record scripts that are lost.",
+                            code="nothing_returned")
+    note = _text(data.get("note"))
+    if any(counts[c] < holds[c] for c in CLASSES) and not note:
+        raise HandoverError("You are returning fewer scripts than you hold. Explain the difference.",
+                            code="explanation_required")
+    now = timezone.now()
+    live = ev.returns.exclude(state=EvaluationReturn.State.CANCELLED).exists()
+    kind = EvaluationReturn.Kind.SUPPLEMENTARY if live else EvaluationReturn.Kind.ORIGINAL
+    new = EvaluationReturn.objects.create(
+        evaluation=ev, number=ev.returns.count() + 1, kind=kind, held=holds, counts=counts, note=note,
+        returned_by_user_id=actor.id, returned_by_name=actor.name, returned_at=now, request_key=key,
+    )
+    from_state = ev.state
+    ev.state, ev.version = summary_state(ev), ev.version + 1
+    ev.save()
+    _event(ev, EvaluationEvent.Action.RETURNED, from_state, actor=actor, key=key, ret=new, note=note,
+           metadata={"held": holds, "returned": counts, "kind": kind, "number": new.number})
+    _audit(request, "exam_scripts_returned", ev, {"return": str(new.pk), "kind": kind, "number": new.number,
+                                                  "held": holds, "returned": counts})
+    return ev, False
+
+
+@transaction.atomic
+def cancel_return(evaluation_id, data, *, actor, request=None):
+    """The evaluator takes back a return the Exam Cell has not received, with a reason."""
+    key = _key(data.get("request_key"))
+    version = _version(data.get("version"))
+    return_id = _return_id(data)
+    _, ev = _lock(evaluation_id=evaluation_id)
+    _must_be_evaluator(actor, ev, "cancel this return")
+    if _replayed(ev, key, (EvaluationEvent.Action.RETURN_CANCELLED,), return_id=return_id):
+        return ev, True
+    _check_version(ev, version)
+    target = _open_return(ev, return_id)
+    if target is None:
+        raise HandoverError("Only a return the Exam Cell has not received can be cancelled.", status=409,
+                            code="invalid_state")
+    reason = _text(data.get("reason"))
+    if not reason:
+        raise HandoverError("Say why the return is cancelled.", code="reason_required")
+    now = timezone.now()
+    target.state, target.version = EvaluationReturn.State.CANCELLED, target.version + 1
+    target.cancellation_reason, target.cancelled_by_user_id, target.cancelled_by_name, target.cancelled_at = (
+        reason, actor.id, actor.name, now)
+    target.save()
+    from_state = ev.state
+    ev.state, ev.version = summary_state(ev), ev.version + 1
+    ev.save()
+    _event(ev, EvaluationEvent.Action.RETURN_CANCELLED, from_state, actor=actor, key=key, ret=target, note=reason,
+           metadata={"returned": target.counts, "number": target.number})
+    _audit(request, "exam_script_return_cancelled", ev, {"return": str(target.pk), "number": target.number,
+                                                         "reason": reason})
+    return ev, False
+
+
+@transaction.atomic
+def receive_return(evaluation_id, data, *, actor, request=None):
+    """The Exam Cell (not the evaluator) counts what arrived. Shortfalls are recorded against the return."""
+    key = _key(data.get("request_key"))
+    version = _version(data.get("version"))
+    return_id = _return_id(data)
+    _, ev = _lock(evaluation_id=evaluation_id)
+    _must_assign(actor)
+    if _is_evaluator(actor, ev):
+        raise HandoverError("You are the evaluator, so someone else in the Exam Cell must receive your return.",
+                            status=403, code="evaluator_cannot_receive")
+    if _replayed(ev, key, (EvaluationEvent.Action.RETURN_RECEIVED, EvaluationEvent.Action.RETURN_PARTIALLY_RECEIVED),
+                 return_id=return_id):
+        return ev, True
+    _check_version(ev, version)
+    target = _open_return(ev, return_id)
+    if target is None:
+        raise HandoverError("There is no return waiting to be received.", status=409, code="invalid_state")
+    raw = data.get("counts")
+    if not isinstance(raw, dict):
+        raise HandoverError("Give the number of scripts that arrived in each class.")
+    got = {c: _count(raw.get(c), f"The {c} count") for c in CLASSES}
+    for c in CLASSES:
+        if got[c] > target.counts[c]:
+            raise HandoverError(f"More {c} scripts are counted than were returned ({target.counts[c]}).",
+                                code="over_returned")
+    missing = [c for c in CLASSES if got[c] < target.counts[c]]
+    note = _text(data.get("note"))
+    if missing and not note:
+        raise HandoverError("Fewer scripts arrived than were returned. Explain the difference.",
+                            code="explanation_required")
+    now = timezone.now()
+    target.state = EvaluationReturn.State.PARTIALLY_RECEIVED if missing else EvaluationReturn.State.RECEIVED
+    target.version += 1
+    target.received, target.receipt_note, target.received_at = got, note, now
+    target.received_by_user_id, target.received_by_name = actor.id, actor.name
+    target.save()
+    from_state = ev.state
+    ev.state, ev.version = summary_state(ev), ev.version + 1
+    ev.save()
+    shortfalls = 0
+    for c in CLASSES:
+        held_c, returned_c = int(target.held.get(c, 0)), int(target.counts.get(c, 0))
+        if returned_c < held_c:
+            ScriptDiscrepancy.objects.create(
+                evaluation=ev, evaluation_return=target, category=f"return_short_{c}", should_be=held_c,
+                actual=returned_c, difference=held_c - returned_c, explanation=target.note,
+                recorded_by_user_id=target.returned_by_user_id, recorded_by_name=target.returned_by_name)
+            shortfalls += 1
+        if got[c] < returned_c:
+            ScriptDiscrepancy.objects.create(
+                evaluation=ev, evaluation_return=target, category=f"return_missing_{c}", should_be=returned_c,
+                actual=got[c], difference=returned_c - got[c], explanation=note, recorded_by_user_id=actor.id,
+                recorded_by_name=actor.name)
+            shortfalls += 1
+    action = (EvaluationEvent.Action.RETURN_PARTIALLY_RECEIVED if missing else EvaluationEvent.Action.RETURN_RECEIVED)
+    _event(ev, action, from_state, actor=actor, key=key, ret=target, note=note,
+           metadata={"returned": target.counts, "received": got, "shortfalls": shortfalls, "number": target.number})
+    _audit(request, f"exam_scripts_{action}", ev, {"return": str(target.pk), "number": target.number,
+                                                    "returned": target.counts, "received": got,
+                                                    "shortfalls": shortfalls})
     return ev, False

@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 
 from roles.permissions import HasPermission
 
-from . import evaluation
+from . import evaluation, shortfalls
 from .evaluation import Actor
 from .handover import HandoverError, is_enabled
 from .handover_views import _SchoolOnly, _answer, _uuid
@@ -92,6 +92,42 @@ class PaperEvaluationViewSet(_SchoolOnly, viewsets.ViewSet):
     @action(detail=True, methods=["post"])
     def acknowledge(self, request, pk=None):
         return self._write(request, pk, evaluation.acknowledge)
+
+    # C3: the evaluator returns the scripts; the Exam Cell receives them.
+    @action(detail=True, methods=["post"], url_path="return")
+    def return_scripts(self, request, pk=None):
+        return self._write(request, pk, evaluation.return_scripts)
+
+    @action(detail=True, methods=["post"], url_path="cancel-return")
+    def cancel_return(self, request, pk=None):
+        return self._write(request, pk, evaluation.cancel_return)
+
+    @action(detail=True, methods=["post"], url_path="receive-return")
+    def receive_return(self, request, pk=None):
+        return self._write(request, pk, evaluation.receive_return)
+
+
+class ShortfallViewSet(_SchoolOnly, viewsets.ViewSet):
+    """C3: every recorded shortfall (rooms, issue and return), for those who see script handover; resolving one is
+    for those who manage it. GET ?examination=&status=open|resolved; POST <id>/resolve/ {resolution, note}."""
+
+    def list(self, request):
+        actor = _actor(request, self)
+        if not actor.viewer:
+            return Response({"error": "You do not have permission to see script shortfalls."}, status=403)
+        exam = request.query_params.get("examination")
+        rows = shortfalls.listing(examination_id=_uuid(exam, "examination") if exam else None,
+                                  status=request.query_params.get("status") or None)
+        return Response({"can_resolve": actor.manager, "results": [shortfalls.shortfall_dict(d) for d in rows[:500]]})
+
+    @action(detail=True, methods=["post"])
+    def resolve(self, request, pk=None):
+        actor = _actor(request, self)
+        try:
+            d = shortfalls.resolve(_uuid(pk, "shortfall"), request.data, actor=actor, request=request)
+        except HandoverError as exc:
+            return _answer(exc)
+        return Response(shortfalls.shortfall_dict(d))
 
 
 class EvaluationStatusView(_SchoolOnly, APIView):

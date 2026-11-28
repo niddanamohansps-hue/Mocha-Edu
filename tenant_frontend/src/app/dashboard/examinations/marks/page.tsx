@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { Suspense, useEffect, useState, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
     History,
@@ -513,15 +514,25 @@ function HistoryPanel({ scheduleId }: { scheduleId: string }) {
 // -------------------------------------------------------------
 // Main Marks Entry Desk Component
 // -------------------------------------------------------------
+/** Opened from My Evaluation with ?examination=&schedule=, it starts on that paper. */
 export default function MarksEntryPage() {
+    return (
+        <Suspense fallback={<LoadingState className="py-20" />}>
+            <MarksEntryContent />
+        </Suspense>
+    );
+}
+
+function MarksEntryContent() {
+    const params = useSearchParams();
     const { can, isOwner } = usePermissions();
     const canEnter = isOwner || can("enter_marks");
     const canManage = isOwner || can("manage_marks");
 
     const { data: examinations } = useExaminations();
-    const [examinationId, setExaminationId] = useState("");
+    const [examinationId, setExaminationId] = useState(params.get("examination") ?? "");
     const { data: schedules } = useExamSchedules(examinationId || undefined);
-    const [scheduleId, setScheduleId] = useState("");
+    const [scheduleId, setScheduleId] = useState(params.get("schedule") ?? "");
 
     const schedule = schedules?.find((s) => s.id === scheduleId);
 
@@ -533,10 +544,9 @@ export default function MarksEntryPage() {
     } = useQuery({
         queryKey: ["examinations", "roster", scheduleId],
         queryFn: async () => {
-            const response = await axiosInstance.get(
-                `/attendance/sections/${schedule?.section}/roster/?date=${schedule?.date}`
-            );
-            const students = response.data.students as {
+            // The paper's own student list (C3): it works for an evaluator who does not teach the section.
+            const response = await axiosInstance.get(`/examinations/schedules/${schedule?.id}/marks/`);
+            const students = (response.data.students ?? []) as {
                 student: string;
                 full_name: string;
                 enrollment_id: string;
@@ -925,6 +935,13 @@ export default function MarksEntryPage() {
             {saved.data?.evaluator && (
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                     Answer scripts evaluated by <span className="font-semibold">{saved.data.evaluator.evaluator}</span>
+                </p>
+            )}
+            {saved.data?.evaluator && (!!saved.data.evaluator.scripts_with_evaluator || saved.data.evaluator.return_waiting) && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                    {saved.data.evaluator.return_waiting
+                        ? "The evaluator has returned the scripts; the Exam Cell has not counted them in yet."
+                        : "The answer scripts are still with the evaluator. You can save and submit marks, but return the scripts to the Exam Cell when marking is done."}
                 </p>
             )}
             {published && (

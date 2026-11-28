@@ -4,7 +4,7 @@ from rest_framework.routers import DefaultRouter
 from .approval_views import (
     ApprovalProgressView, ExamResponsibilityViewSet, SubmissionActionView, SubmissionQueueView, SubmissionView,
 )
-from .evaluation_views import EvaluationStatusView, PaperEvaluationViewSet
+from .evaluation_views import EvaluationStatusView, PaperEvaluationViewSet, ShortfallViewSet
 from .handover_views import HandoverStatusView, HandoverSummaryView, ScriptBatchViewSet, ScriptTransferViewSet
 
 from .allocation_views import (
@@ -64,6 +64,7 @@ router.register(r"responsibilities", ExamResponsibilityViewSet, basename="exam-r
 router.register(r"exam-script-batches", ScriptBatchViewSet, basename="exam-script-batch")
 router.register(r"exam-script-transfers", ScriptTransferViewSet, basename="exam-script-transfer")
 router.register(r"exam-evaluations", PaperEvaluationViewSet, basename="exam-evaluation")
+router.register(r"script-shortfalls", ShortfallViewSet, basename="script-shortfall")
 
 urlpatterns = [
     # Marks approval (examinations.approval). Listed before the router so these paths win.

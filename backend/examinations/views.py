@@ -267,12 +267,16 @@ def schedules_visible_to(request, qs):
     from academics.models import SubjectAssignment
 
     pairs = set(SubjectAssignment.objects.filter(instructor=instructor).values_list("section_id", "subject_id"))
-    if not pairs:
+    # BD-C3-1: and the papers whose scripts they hold as evaluator.
+    from .evaluation import evaluator_schedule_ids
+
+    evaluating = evaluator_schedule_ids(request.user.id)
+    if not pairs and not evaluating:
         return qs.none()
     # Exact (section, subject) pairs: teaching Maths in A and Science in B must not show Science in A.
     from django.db.models import Q
 
-    match = Q()
+    match = Q(pk__in=evaluating)
     for section_id, subject_id in pairs:
         match |= Q(section_id=section_id, subject_id=subject_id)
     return qs.filter(match)
@@ -636,9 +640,17 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
             rows = ExamMark.objects.filter(exam_schedule=schedule).select_related("student__profile")
             from .evaluation import for_schedule
 
+            from attendance.services import get_section_roster
+
             return Response({
                 "is_published": schedule.examination.is_published,
                 "marks": ExamMarkSerializer(rows, many=True).data,
+                # C3: the paper's students, so an evaluator who does not teach the section can enter its marks.
+                "students": [
+                    {"student": str(s.pk), "full_name": f"{s.profile.first_name} {s.profile.last_name}",
+                     "enrollment_id": s.enrollment_id}
+                    for s in get_section_roster(schedule.section_id).order_by("profile__first_name")
+                ],
                 # BD-C2-4: who evaluates this paper's scripts, for information; marks entry is not restricted by it.
                 "evaluator": for_schedule(schedule.pk),
             })

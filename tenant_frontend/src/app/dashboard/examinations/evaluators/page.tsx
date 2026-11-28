@@ -19,16 +19,29 @@ import {
     useEvaluationPapers,
     useEvaluationStatus,
     useIssueScripts,
+    useReceiveReturn,
 } from "@/hooks/useEvaluation";
 import { IssueList, scriptCounts as counts, WarningLines } from "@/components/examinations/EvaluationIssues";
-import { EVALUATION_STATE_LABEL, openIssue, type EvaluationRow, type EvaluationState } from "@/types/Evaluation";
-import { total } from "@/types/ScriptHandover";
+import Link from "next/link";
+import {
+    acknowledgedProblem,
+    EVALUATION_STATE_LABEL,
+    openIssue,
+    openReturn,
+    RETURN_STATE_LABEL,
+    type EvaluationReturn,
+    type EvaluationRow,
+    type EvaluationState,
+} from "@/types/Evaluation";
+import { total, type ScriptCounts } from "@/types/ScriptHandover";
 
 const STATE_BADGE: Record<EvaluationState, "neutral" | "info" | "warning" | "success"> = {
     assigned: "neutral",
     issued: "info",
     acknowledged: "success",
     partially_acknowledged: "warning",
+    returned: "info",
+    received_back: "success",
 };
 const selectClass = "h-9 rounded-md border border-slate-200 bg-white px-2 text-sm dark:border-slate-800 dark:bg-slate-950";
 
@@ -40,6 +53,7 @@ export default function EvaluatorsPage() {
     const [assigning, setAssigning] = useState<EvaluationRow | null>(null);
     const [issuing, setIssuing] = useState<EvaluationRow | null>(null);
     const [cancelling, setCancelling] = useState<EvaluationRow | null>(null);
+    const [receiving, setReceiving] = useState<{ row: EvaluationRow; ret: EvaluationReturn } | null>(null);
 
     if (status.isLoading) return <LoadingState />;
     if (!status.data?.enabled) {
@@ -55,8 +69,14 @@ export default function EvaluatorsPage() {
             <PageHeader
                 icon={<UserCheck className="h-6 w-6" />}
                 title="Evaluators"
-                description="Name the evaluator of each paper and issue the scripts the Exam Cell has received. The evaluator counts them on receipt."
+                description="Name the evaluator of each paper, issue the scripts the Exam Cell has received, and count them back in when the evaluator returns them."
             />
+            <p className="text-sm">
+                <Link href="/dashboard/examinations/shortfalls" className="font-medium text-sky-700 hover:underline dark:text-sky-300">
+                    Script shortfalls
+                </Link>{" "}
+                <span className="text-slate-500">lists every count that came up short, at any stage, for you to resolve.</span>
+            </p>
             <div className="grid gap-1.5 sm:max-w-sm">
                 <Label htmlFor="exam">Examination</Label>
                 <select id="exam" className={selectClass} value={exam ?? ""} onChange={(e) => setExam(e.target.value || null)}>
@@ -118,6 +138,17 @@ export default function EvaluatorsPage() {
                                 )}
                                 {ev && <WarningLines warnings={ev.assignment_warnings} at="when assigned" />}
                                 {ev && <IssueList issues={ev.issues} />}
+                                {ev && ev.returns?.length > 0 && (
+                                    <ul className="space-y-1 text-sm text-slate-600 dark:text-slate-300">
+                                        {ev.returns.map((r) => (
+                                            <li key={r.id} className={r.state === "cancelled" ? "text-slate-400 line-through" : ""}>
+                                                Return {r.number}: {counts(r.counts)} of {counts(r.held)} held
+                                                {r.received ? ` · counted ${counts(r.received)}` : ""} · {RETURN_STATE_LABEL[r.state]}
+                                                {r.note ? ` · "${r.note}"` : ""}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
                                 {canAssign && (
                                     <div className="flex flex-wrap gap-2">
                                         {(!ev || ev.state === "assigned") && (
@@ -131,6 +162,11 @@ export default function EvaluatorsPage() {
                                         {ev?.state === "issued" && (
                                             <Button size="sm" variant="outline" onClick={() => setCancelling(row)}>Cancel issue</Button>
                                         )}
+                                        {ev && openReturn(ev) && !ev.you_are_evaluator && (
+                                            <Button size="sm" onClick={() => setReceiving({ row, ret: openReturn(ev) as EvaluationReturn })}>
+                                                Count and receive return {openReturn(ev)?.number}
+                                            </Button>
+                                        )}
                                     </div>
                                 )}
                             </div>
@@ -142,6 +178,7 @@ export default function EvaluatorsPage() {
             {assigning && <AssignDialog row={assigning} onClose={() => setAssigning(null)} />}
             {issuing && <IssueDialog row={issuing} onClose={() => setIssuing(null)} />}
             {cancelling && <CancelDialog row={cancelling} onClose={() => setCancelling(null)} />}
+            {receiving && <ReceiveDialog row={receiving.row} ret={receiving.ret} onClose={() => setReceiving(null)} />}
         </div>
     );
 }
@@ -269,6 +306,80 @@ function CancelDialog({ row, onClose }: { row: EvaluationRow; onClose: () => voi
                         }
                     >
                         Cancel issue
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function ReceiveDialog({ row, ret, onClose }: { row: EvaluationRow; ret: EvaluationReturn; onClose: () => void }) {
+    const receive = useReceiveReturn();
+    const key = useRef(newRequestKey());
+    const ev = row.evaluation;
+    const [got, setGot] = useState<ScriptCounts>({ ...ret.counts });
+    const [note, setNote] = useState("");
+    const problem = acknowledgedProblem(got, ret.counts)?.replace("than were issued", "than were returned") ?? null;
+    const missing = problem ? 0 : total(ret.counts) - total(got);
+    const blocked = problem ?? (missing > 0 && !note.trim() ? "Explain the difference." : null);
+    if (!ev) return null;
+    return (
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>
+                        Receive {row.paper.subject} ({row.paper.section}) from {ev.evaluator.name}
+                    </DialogTitle>
+                    <DialogDescription>
+                        Returned {counts(ret.counts)}
+                        {total(ret.counts) < total(ret.held) ? ` of ${counts(ret.held)} held ("${ret.note}")` : ""}. Count what actually arrived.
+                    </DialogDescription>
+                </DialogHeader>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {(["ordinary", "damaged", "malpractice"] as const).map((field) => (
+                        <div key={field} className="grid gap-1">
+                            <Label htmlFor={`rc-${field}`} className="text-xs">
+                                {field === "malpractice" ? "Seized for malpractice" : `${field[0].toUpperCase()}${field.slice(1)}`} (returned {ret.counts[field]})
+                            </Label>
+                            <Input
+                                id={`rc-${field}`}
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                max={ret.counts[field]}
+                                step={1}
+                                value={Number.isNaN(got[field]) ? "" : got[field]}
+                                onChange={(e) => setGot((c) => ({ ...c, [field]: e.target.value === "" ? Number.NaN : Number(e.target.value) }))}
+                            />
+                        </div>
+                    ))}
+                </div>
+                {missing > 0 && (
+                    <div className="grid gap-1.5">
+                        <p className="text-sm text-amber-700 dark:text-amber-400">{missing} script(s) fewer than returned. This is recorded as a shortfall.</p>
+                        <Label htmlFor="rc-note">What is missing?</Label>
+                        <textarea
+                            id="rc-note"
+                            className="min-h-20 rounded-md border border-slate-200 bg-white p-3 text-sm dark:border-slate-800 dark:bg-slate-950"
+                            maxLength={500}
+                            value={note}
+                            onChange={(e) => setNote(e.target.value)}
+                        />
+                    </div>
+                )}
+                <DialogFooter className="items-center">
+                    {blocked && <span className="mr-auto text-xs text-slate-500">{blocked}</span>}
+                    <Button variant="outline" onClick={onClose}>Close</Button>
+                    <Button
+                        disabled={receive.isPending || !!blocked}
+                        onClick={() =>
+                            receive.mutate(
+                                { id: ev.id, return: ret.id, version: ev.version, request_key: key.current, counts: got, note: note.trim() },
+                                { onSuccess: onClose },
+                            )
+                        }
+                    >
+                        {receive.isPending ? "Saving..." : missing > 0 ? "Receive in part" : "Receive"}
                     </Button>
                 </DialogFooter>
             </DialogContent>

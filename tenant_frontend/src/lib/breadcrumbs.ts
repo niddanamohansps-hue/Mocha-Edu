@@ -42,6 +42,7 @@ const SEGMENT_LABEL_MAP: Record<string, string> = {
     "script-handover": "Hand Over Scripts",
     "script-inbox": "Script Inbox",
     evaluators: "Evaluators",
+    shortfalls: "Script Shortfalls",
     "my-evaluation": "My Evaluation",
     malpractice: "Malpractice",
     rechecks: "Rechecks",

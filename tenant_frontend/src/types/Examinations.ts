@@ -373,7 +373,9 @@ export interface ScheduleMarks {
     is_published: boolean;
     marks: SavedMark[];
     /** Who evaluates this paper's answer scripts (C2), for information only; null when nobody is assigned. */
-    evaluator?: { evaluator: string; state: string } | null;
+    evaluator?: { evaluator: string; state: string; scripts_with_evaluator?: number; return_waiting?: boolean } | null;
+    /** C3: the paper's current students (the section roster). */
+    students?: { student: string; full_name: string; enrollment_id: string }[];
 }
 
 export interface MarkChange {

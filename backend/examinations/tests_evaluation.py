@@ -533,7 +533,7 @@ class MigrationBackfillTests(CorrectionBase):
 
     def test_every_state_keeps_its_counts_notes_times_people_history_and_discrepancies(self):
         migration = importlib.import_module("examinations.migrations.0024_evaluation_issues")
-        constraint = next(c for c in ScriptDiscrepancy._meta.constraints if c.name == "script_discrepancy_single_source")
+        constraint = next(c for c in ScriptDiscrepancy._meta.constraints if c.name == "script_discrepancy_one_source")  # its name since 0025
         expect = {"assigned": ["cancelled"], "issued": ["cancelled", "issued"],
                   "acknowledged": ["cancelled", "acknowledged"],
                   "partially_acknowledged": ["cancelled", "partially_acknowledged"]}
@@ -543,7 +543,7 @@ class MigrationBackfillTests(CorrectionBase):
                     table = connection.ops.quote_name(ScriptDiscrepancy._meta.db_table)
                     with connection.cursor() as cursor:  # a 0023 database: discrepancies have no issue yet
                         cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
-                        cursor.execute(f"ALTER TABLE {table} DROP CONSTRAINT script_discrepancy_single_source")
+                        cursor.execute(f"ALTER TABLE {table} DROP CONSTRAINT script_discrepancy_one_source")
                     ev = self._legacy(state)
                     before = PaperEvaluation.objects.filter(pk=ev.pk).values().get()
                     migration.backfill(PaperEvaluation, EvaluationIssue, EvaluationEvent, ScriptDiscrepancy)

@@ -81,9 +81,14 @@ def user_can_access_schedule(request, schedule):
     if instructor is not None:
         from academics.models import SubjectAssignment
 
-        return SubjectAssignment.objects.filter(
+        if SubjectAssignment.objects.filter(
             section_id=schedule.section_id, subject_id=schedule.subject_id, instructor=instructor
-        ).exists()
+        ).exists():
+            return True
+        # BD-C3-1: the paper's assigned evaluator, while they hold its scripts, even if they do not teach it.
+        from .evaluation import may_enter_marks
+
+        return may_enter_marks(request.user.id, schedule.pk)
 
     return True
 
