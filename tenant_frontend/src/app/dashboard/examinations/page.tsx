@@ -57,6 +57,7 @@ import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { PageHeader } from "@/components/common/PageLayout";
 import { IncompleteMarksDialog } from "@/components/dashboard/examinations/IncompleteMarksDialog";
+import { PublishConfirmDialog } from "@/components/dashboard/examinations/PublishConfirmDialog";
 import { readPublishError, type MissingMark } from "@/lib/publishResults";
 import type { Examination, PaperGapWarnings } from "@/types/Examinations";
 import { TableShell } from "@/components/common/table/TableShell";
@@ -156,6 +157,8 @@ export default function ExaminationsPage() {
     const { mutate: publish, isPending: isPublishing } = usePublishExamination();
     // Set when the server refused to publish because marks are missing; opens the explanation dialog.
     const [incomplete, setIncomplete] = useState<{ examId: string; examName: string; missing: number; gaps: MissingMark[] } | null>(null);
+    // The examination whose publication is being confirmed (shows what is still open first).
+    const [confirmPublish, setConfirmPublish] = useState<{ id: string; name: string } | null>(null);
     const publishResults = (exam: { id: string; name: string }, incompleteReason?: string) => {
         if (isPublishing) return;
         publish(incompleteReason ? { id: exam.id, incompleteReason } : exam.id, {
@@ -498,7 +501,7 @@ export default function ExaminationsPage() {
                                     {canPublish && !selectedExam.is_published && (!twoPerson || (selectedExam.publication_requested_by_user_id && selectedExam.publication_requested_by_user_id !== me?.id)) && (
                                         <Button
                                             size="sm"
-                                            onClick={() => publishResults(selectedExam)}
+                                            onClick={() => setConfirmPublish({ id: selectedExam.id, name: selectedExam.name })}
                                             disabled={isPublishing}
                                             variant={examTiming(selectedExam).past ? "default" : "ghost"}
                                             title={examTiming(selectedExam).past ? undefined : "The examination is not over yet. Publish once all marks are in."}
@@ -923,6 +926,20 @@ export default function ExaminationsPage() {
                         )}
                     </div>
                 </div>
+            )}
+
+            {/* CONFIRM BEFORE PUBLISHING: what is still open, then publish */}
+            {confirmPublish && (
+                <PublishConfirmDialog
+                    examinationId={confirmPublish.id}
+                    examinationName={confirmPublish.name}
+                    publishing={isPublishing}
+                    onConfirm={() => {
+                        publishResults(confirmPublish);
+                        setConfirmPublish(null);
+                    }}
+                    onClose={() => setConfirmPublish(null)}
+                />
             )}
 
             {/* MISSING MARKS: shown when the server refused to publish; the exception needs a reason */}

@@ -19,6 +19,32 @@ export interface CompletenessReport {
     missing: number;
     gaps: MissingMark[];
     statuses?: Record<string, number>;
+    /** Answer scripts still unaccounted for. Information only; publishing never waits for it. */
+    script_handover?: ScriptWarnings;
+}
+
+export interface ScriptWarnings {
+    has_warnings: boolean;
+    outstanding_batches: number;
+    open_discrepancies: number;
+    papers_not_fully_issued?: number;
+    issues_awaiting_acknowledgment?: number;
+    papers_scripts_not_returned?: number;
+    open_shortfalls?: number;
+}
+
+/** One line per thing still outstanding, for the confirm-before-publish dialog. */
+export function scriptWarningLines(w: ScriptWarnings | undefined): string[] {
+    if (!w?.has_warnings) return [];
+    const lines: [number | undefined, string][] = [
+        [w.outstanding_batches, "room batch(es) not yet received by the Exam Cell"],
+        [w.open_discrepancies, "open custody discrepancy record(s)"],
+        [w.papers_not_fully_issued, "paper(s) not fully issued to evaluators"],
+        [w.issues_awaiting_acknowledgment, "issue(s) awaiting the evaluator's acknowledgment"],
+        [w.papers_scripts_not_returned, "paper(s) with scripts not back from the evaluator"],
+        [w.open_shortfalls, "open script shortfall(s)"],
+    ];
+    return lines.filter(([n]) => (n ?? 0) > 0).map(([n, text]) => `${n} ${text}`);
 }
 
 export type PublishFailure =
