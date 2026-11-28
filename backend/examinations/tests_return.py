@@ -4,7 +4,7 @@ from django_tenants.utils import tenant_context
 
 from . import evaluation
 from .evaluation_views import PaperEvaluationViewSet, ShortfallViewSet
-from .models import EvaluationEvent, EvaluationReturn, PaperEvaluation, ScriptDiscrepancy
+from .models import EvaluationEvent, EvaluationReturn, Examination, PaperEvaluation, ScriptDiscrepancy
 from .services import user_can_access_schedule
 from .tests_evaluation import EvaluationBase
 from .tests_handover import key
@@ -131,6 +131,12 @@ class ReturnTests(ReturnBase):
         with tenant_context(self.school):
             c = evaluation.publication_counts(self.exam.pk)
         self.assertEqual((c["papers_scripts_not_returned"], c["open_shortfalls"]), (0, 1))
+        with tenant_context(self.school):
+            from .handover import publication_warnings
+
+            w = publication_warnings(Examination.objects.get(pk=self.exam.pk))
+        self.assertEqual(w["open_shortfalls"], 1)
+        self.assertTrue(w["has_warnings"])
 
 
 class MarksAccessTests(ReturnBase):

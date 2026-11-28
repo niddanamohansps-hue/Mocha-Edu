@@ -239,7 +239,8 @@ def publication_warnings(examination):
     evaluation = publication_counts(examination.pk)  # M7: C2 custody still open, shown, never a blocker
     return {**counts, **evaluation, "outstanding_batches": outstanding,
             "has_warnings": bool(outstanding or counts["open_discrepancies"]
-                                 or evaluation["papers_not_fully_issued"] or evaluation["issues_awaiting_acknowledgment"])}
+                                 or evaluation["papers_not_fully_issued"] or evaluation["issues_awaiting_acknowledgment"]
+                                 or evaluation["papers_scripts_not_returned"] or evaluation["open_shortfalls"])}
 
 
 # --- validation helpers -----------------------------------------------------------------------------------------

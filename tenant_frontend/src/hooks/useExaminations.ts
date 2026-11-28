@@ -145,6 +145,8 @@ export const usePublishExamination = () => {
                     open_discrepancies: number;
                     papers_not_fully_issued?: number;
                     issues_awaiting_acknowledgment?: number;
+                    papers_scripts_not_returned?: number;
+                    open_shortfalls?: number;
                 };
             };
         },
@@ -159,6 +161,9 @@ export const usePublishExamination = () => {
                     `Answer scripts: ${scripts.outstanding_batches} room batch(es) not yet received and ${scripts.open_discrepancies} open discrepancy record(s).` +
                         (scripts.papers_not_fully_issued || scripts.issues_awaiting_acknowledgment
                             ? ` ${scripts.papers_not_fully_issued ?? 0} paper(s) not fully issued to evaluators; ${scripts.issues_awaiting_acknowledgment ?? 0} issue(s) awaiting the evaluator's acknowledgment.`
+                            : "") +
+                        (scripts.papers_scripts_not_returned || scripts.open_shortfalls
+                            ? ` ${scripts.papers_scripts_not_returned ?? 0} paper(s) with scripts not back from the evaluator; ${scripts.open_shortfalls ?? 0} open shortfall(s).`
                             : ""),
                 );
             }

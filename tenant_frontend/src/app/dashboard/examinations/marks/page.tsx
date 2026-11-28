@@ -138,8 +138,8 @@ function GraceDialog({
                     toast.success(`Grace marks awarded to ${mark.student_name}`);
                     onClose();
                 },
-                onError: (err: any) => {
-                    setError(err?.message || "Failed to save grace marks");
+                onError: (err: unknown) => {
+                    setError((err as Error)?.message || "Failed to save grace marks");
                 },
             }
         );
@@ -241,7 +241,7 @@ function RecheckDialog({ mark, onClose }: { mark: SavedMark; onClose: () => void
                     toast.success(`Recheck request submitted for ${mark.student_name}`);
                     onClose();
                 },
-                onError: (err: any) => setError(err?.message || "Failed to submit request"),
+                onError: (err: unknown) => setError((err as Error)?.message || "Failed to submit request"),
             }
         );
     };
@@ -581,8 +581,9 @@ function MarksEntryContent() {
         return Object.fromEntries((saved.data?.marks ?? []).map((m) => [m.student, m]));
     }, [saved.data?.marks]);
 
-    useEffect(() => {
-        if (!roster || !saved.data) return;
+    const [syncedFrom, setSyncedFrom] = useState<{ roster: unknown; saved: unknown } | null>(null);
+    if (roster && saved.data && (syncedFrom?.roster !== roster || syncedFrom?.saved !== saved.data)) {
+        setSyncedFrom({ roster, saved: saved.data });
         const byStudent = Object.fromEntries(saved.data.marks.map((m) => [m.student, m]));
         const initial: Record<string, Row> = {};
         for (const s of roster) {
@@ -612,7 +613,7 @@ function MarksEntryContent() {
         setMarks(initial);
         setBaseline(initial);
         setReason("");
-    }, [roster, saved.data]);
+    }
 
     const published = Boolean(saved.data?.is_published);
     const locked = Boolean(schedule?.is_locked);
@@ -722,8 +723,8 @@ function MarksEntryContent() {
                 onSuccess: () => {
                     toast.success("Marks saved");
                 },
-                onError: (err: any) => {
-                    toast.error(err?.message || "Failed to submit marks");
+                onError: (err: unknown) => {
+                    toast.error((err as Error)?.message || "Failed to submit marks");
                 },
             }
         );
