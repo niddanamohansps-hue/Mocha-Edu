@@ -1177,7 +1177,7 @@ export default function ExaminationsPage() {
                                     />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    {availableSubjects.map((s: any) => (
+                                    {availableSubjects.map((s) => (
                                         <SelectItem key={s.id} value={s.id}>
                                             {s.name} {s.code ? `(${s.code})` : ""}
                                         </SelectItem>

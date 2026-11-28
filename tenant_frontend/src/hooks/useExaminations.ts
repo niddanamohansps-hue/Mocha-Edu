@@ -7,7 +7,6 @@ import {
     BelowPassingReport,
     CoScholasticActivity,
     CoScholasticGrade,
-    ExamComponentMark,
     ExamScheduleComponent,
     Examination,
     ExamMarkRecordInput,
@@ -28,8 +27,10 @@ import {
     TermWeightage,
 } from "@/types/Examinations";
 
-function errorMessage(error: any, fallback: string) {
-    const data = error.response?.data;
+type ApiError = { response?: { status?: number; data?: Record<string, unknown> } };
+
+function errorMessage(error: unknown, fallback: string) {
+    const data = (error as ApiError)?.response?.data;
     if (!data) return fallback;
     if (typeof data.error === "string") return data.error;
     for (const key of Object.keys(data)) {
@@ -63,7 +64,7 @@ export const useCreateExamType = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations", "types"] });
             toast.success("Exam type created");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to create exam type")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to create exam type")),
     });
 };
 
@@ -91,7 +92,7 @@ export const useCreateExamination = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations", "list"] });
             toast.success("Examination created");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to create examination")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to create examination")),
     });
 };
 
@@ -196,7 +197,7 @@ export const usePublishDateSheet = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations"] });
             toast.success("Date sheet announced to students and parents");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to announce the date sheet")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to announce the date sheet")),
     });
 };
 
@@ -230,7 +231,7 @@ export const useCreateExamSchedule = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations", "schedules"] });
             toast.success("Exam schedule created");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to create schedule")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to create schedule")),
     });
 };
 
@@ -245,7 +246,7 @@ export const useUpdateExamSchedule = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations", "schedules"] });
             toast.success("Schedule updated");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to update schedule")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to update schedule")),
     });
 };
 
@@ -259,7 +260,7 @@ export const useDeleteExamSchedule = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations", "schedules"] });
             toast.success("Schedule deleted");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to delete schedule")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to delete schedule")),
     });
 };
 
@@ -274,7 +275,7 @@ export const useLockExamSchedule = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations", "schedules"] });
             toast.success(data.is_locked ? "Schedule locked" : "Schedule unlocked");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to update lock status")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to update lock status")),
     });
 };
 
@@ -291,8 +292,8 @@ export const useSubmitExamMarks = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations"] });
             toast.success("Marks saved");
         },
-        onError: (error: any) => {
-            if (error.response?.status === 423) {
+        onError: (error: unknown) => {
+            if ((error as ApiError)?.response?.status === 423) {
                 toast.error(errorMessage(error, "This exam schedule is locked and cannot be edited."));
             } else {
                 toast.error(errorMessage(error, "Failed to save marks"));
@@ -486,7 +487,7 @@ export const useCreateGradeBoundary = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations", "grading"] });
             toast.success("Grade boundary created");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to create grade boundary")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to create grade boundary")),
     });
 };
 
@@ -500,7 +501,7 @@ export const useDeleteGradeBoundary = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations", "grading"] });
             toast.success("Grade boundary deleted");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to delete grade boundary")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to delete grade boundary")),
     });
 };
 
@@ -528,7 +529,7 @@ export const useCreateExamScheduleComponent = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations"] });
             toast.success("Component created");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to create component")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to create component")),
     });
 };
 
@@ -542,7 +543,7 @@ export const useDeleteExamScheduleComponent = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations"] });
             toast.success("Component deleted");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to delete component")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to delete component")),
     });
 };
 
@@ -573,7 +574,7 @@ export const useCreateTermWeightage = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations", "term-weightages"] });
             toast.success("Term weightage saved");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to save term weightage")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to save term weightage")),
     });
 };
 
@@ -587,7 +588,7 @@ export const useDeleteTermWeightage = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations", "term-weightages"] });
             toast.success("Term weightage deleted");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to delete term weightage")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to delete term weightage")),
     });
 };
 
@@ -614,7 +615,7 @@ export const useCreateCoScholasticActivity = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations", "co-scholastic", "activities"] });
             toast.success("Co-scholastic activity created");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to create activity")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to create activity")),
     });
 };
 
@@ -643,6 +644,6 @@ export const useBulkSubmitCoScholasticGrades = () => {
             queryClient.invalidateQueries({ queryKey: ["examinations", "co-scholastic"] });
             toast.success("Co-scholastic grades saved");
         },
-        onError: (error: any) => toast.error(errorMessage(error, "Failed to save co-scholastic grades")),
+        onError: (error: unknown) => toast.error(errorMessage(error, "Failed to save co-scholastic grades")),
     });
 };
