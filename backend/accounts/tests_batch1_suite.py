@@ -632,3 +632,71 @@ class Batch1SecurityAcceptanceTests(TransactionTestCase):
                 username=super_user.username, password=PASSWORD
             )
             self.assertEqual(authenticated, super_user)
+
+    # =========================================================================
+    # Review fixes: case-only duplicate accounts, local usernames that match a global one, and staying signed in
+    # after changing a password.
+    # =========================================================================
+
+    def test_b1_rev_01_accounts_differing_only_in_case_never_crash_login(self):
+        tag = uuid.uuid4().hex[:6]
+        lower = self._make_user(f"b1_case_{tag}")
+        upper = self._make_user(f"B1_CASE_{tag}")
+        for u in (lower, upper):
+            self._make_profile(self.school_a, u)
+            self._give_role(self.school_a, u, slug="staff")
+        with tenant_context(self.school_a):
+            self.assertEqual(authenticate(username=lower.username, password=PASSWORD), lower)
+            self.assertEqual(authenticate(username=upper.username, password=PASSWORD), upper)
+            self.assertIsNone(authenticate(username=f"B1_case_{tag}", password=PASSWORD),
+                              "ambiguous and no exact match: nobody, never a server error")
+
+    def test_b1_rev_02_a_local_username_does_not_hide_a_global_one(self):
+        tag = uuid.uuid4().hex[:6]
+        name = f"b1_priya_{tag}"
+        local = self._make_user(f"b1_local_{tag}")
+        local.set_password("SomethingElse987!")
+        local.save()
+        self._make_profile(self.school_a, local, local_username=name)
+        self._give_role(self.school_a, local, slug="staff")
+        global_user = self._make_user(name)
+        self._make_profile(self.school_a, global_user)
+        self._give_role(self.school_a, global_user, slug="staff")
+        with tenant_context(self.school_a):
+            self.assertEqual(authenticate(username=name, password=PASSWORD), global_user)
+            self.assertEqual(authenticate(username=name, password="SomethingElse987!"), local)
+
+    def test_b1_rev_03_changing_the_password_keeps_this_browser_signed_in(self):
+        user = self._make_user(f"b1_keep_{uuid.uuid4().hex[:6]}")
+        self._make_profile(self.school_a, user)
+        self._give_role(self.school_a, user, slug="staff")
+        client, old_refresh = self._client_for(user, self.DOMAIN_A)
+        with tenant_context(self.school_a):
+            res = client.post("/api/auth/change-password/", data={"new_password": NEW_PASSWORD}, format="json",
+                              HTTP_HOST=self.DOMAIN_A)
+        self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
+        fresh = res.cookies.get("refresh_token")
+        self.assertIsNotNone(fresh, "a new session is issued")
+        self.assertNotEqual(fresh.value, str(old_refresh))
+        connection.set_schema_to_public()
+        self.assertFalse(BlacklistedToken.objects.filter(token__token=fresh.value).exists())
+        self.assertTrue(BlacklistedToken.objects.filter(token__token=str(old_refresh)).exists())
+
+    def test_b1_rev_04_form_data_false_keeps_other_roles_on_termination(self):
+        user = self._make_user(f"b1_form_{uuid.uuid4().hex[:6]}")
+        profile = self._make_profile(self.school_a, user)
+        self._give_role(self.school_a, user, slug="staff", codenames=["view_staff"])
+        self._give_role(self.school_a, user, slug="parent", codenames=["view_own_children"])
+        with tenant_context(self.school_a):
+            staff, _ = StaffMember.objects.get_or_create(
+                profile=profile, defaults={"employee_id": f"EMP-{uuid.uuid4().hex[:6]}"})
+        admin = self._make_user(f"b1_admf_{uuid.uuid4().hex[:6]}")
+        self._make_profile(self.school_a, admin)
+        self._give_role(self.school_a, admin, slug="admin", codenames=["delete_staff"])
+        client, _ = self._client_for(admin, self.DOMAIN_A)
+        with tenant_context(self.school_a):
+            res = client.post(f"/api/staff/members/{staff.id}/terminate/", data={"revoke_all_roles": "false"},
+                              format="multipart", HTTP_HOST=self.DOMAIN_A)
+            self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
+            self.assertTrue(UserRole.objects.get(user=user, role__slug="parent").is_active,
+                            'the text "false" means false')

@@ -21,35 +21,46 @@ class TenantUsernameBackend(ModelBackend):
             return None
 
         schema_name = connection.schema_name
-        user = None
 
-        # 1. TENANT SCHEMA: Attempt local_username lookup first
+        # 1. TENANT SCHEMA: the school's own local_username first. If its password does not match, the same text
+        #    may still be someone's global username, so fall through rather than stop.
+        local = None
         if schema_name != get_public_schema_name():
             try:
                 profile = Profile.objects.filter(local_username=username).first()
                 if profile and profile.user_id:
-                    user = User.objects.filter(id=profile.user_id).first()
+                    local = User.objects.filter(id=profile.user_id).first()
             except Exception:
                 pass
+        if local is not None and local.check_password(password) and self.user_can_authenticate(local):
+            return local
 
-        # 2. Fallback to global identifier (username or email)
+        # 2. Global identifier (username or email)
+        user = self._global_user(username)
         if user is None:
-            try:
-                if "@" in username:
-                    user = User.objects.get(email__iexact=username)
-                else:
-                    user = User.objects.get(username__iexact=username)
-            except User.DoesNotExist:
-                # Run the default password hasher once to reduce the timing
-                # difference between an existing and a nonexistent user (Django #20760).
-                User().set_password(password)
-                return None
+            # Run the default password hasher once to reduce the timing
+            # difference between an existing and a nonexistent user (Django #20760).
+            User().set_password(password)
+            return None
+        if user == local:
+            return None  # already checked above
 
         # 3. Verify password first, then assert user_can_authenticate
         if user.check_password(password) and self.user_can_authenticate(user):
             return user
 
         return None
+
+    @staticmethod
+    def _global_user(identifier):
+        """The account this username or email names. Matching ignores case, but the unique rules do not, so two
+        accounts may differ only in case: then only an exact match counts, and with none, nobody (never a 500)."""
+        field = "email" if "@" in identifier else "username"
+        matches = list(User.objects.filter(**{f"{field}__iexact": identifier})[:10])
+        if len(matches) == 1:
+            return matches[0]
+        exact = [u for u in matches if getattr(u, field) == identifier]
+        return exact[0] if len(exact) == 1 else None
 
     def user_can_authenticate(self, user):
         """

@@ -24,6 +24,35 @@ def _is_userrole_unique_violation(exc):
     )
 
 
+def caller_authority(request):
+    """(is the caller an owner or superuser, the permission codenames the caller's active roles grant)."""
+    from roles.cache import OWNER, role_permissions
+
+    user = request.user
+    if getattr(user, "is_superuser", False):
+        return True, set()
+    granted = role_permissions(request)
+    if OWNER in granted or UserRole.objects.filter(user=user, role__slug=OWNER, is_active=True).exists():
+        return True, set()
+    return False, {code for codes in granted.values() for code in codes}
+
+
+def guard_assignment(request, target_user_id, role):
+    """Every way a role becomes active for someone (assign, reactivate) passes here: nobody raises their own roles,
+    only an owner hands out the Owner role, and nobody grants permissions they do not hold themselves."""
+    if not getattr(request.user, "is_superuser", False) and request.user.id == target_user_id:
+        raise PermissionDenied("Users cannot assign or elevate roles for themselves.")
+    full, mine = caller_authority(request)
+    if full:
+        return
+    if role.slug == "owner":
+        raise PermissionDenied("Only current institution owners or platform superusers may assign the Owner role.")
+    beyond = set(role.permissions.values_list("codename", flat=True)) - mine
+    if beyond:
+        raise PermissionDenied(
+            "You cannot give someone a role that grants permissions you do not hold: " + ", ".join(sorted(beyond)))
+
+
 class RoleViewSet(viewsets.ModelViewSet):
     serializer_class = RoleSerializer
 
@@ -127,23 +156,11 @@ class UserRoleViewSet(viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
-        request_user = self.request.user
         target_user = serializer.validated_data["user"]
         role = serializer.validated_data["role"]
 
-        # Anti-Self-Promotion Guard
-        if not getattr(request_user, "is_superuser", False) and request_user.id == target_user.id:
-            raise PermissionDenied("Users cannot assign or elevate roles for themselves.")
-
-        # Anti-Privilege-Escalation Guard (Owner role assignment)
-        if role.slug == "owner":
-            from roles.cache import OWNER, role_permissions
-            caller_granted = role_permissions(self.request)
-            is_owner = (OWNER in caller_granted) or UserRole.objects.filter(
-                user=request_user, role__slug="owner", is_active=True
-            ).exists()
-            if not getattr(request_user, "is_superuser", False) and not is_owner:
-                raise PermissionDenied("Only current institution owners or platform superusers may assign the Owner role.")
+        # Self-promotion, Owner role, and the delegation ceiling (the role may not grant more than the caller holds).
+        guard_assignment(self.request, target_user.id, role)
 
         # Duplicate Assignment Handling
         existing = UserRole.objects.filter(user=target_user, role=role).first()
@@ -193,7 +210,12 @@ class UserRoleViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         user_role = self.get_object()
+        # (Moving an assignment to another role or user is refused by UserRoleAdminSerializer.validate.)
         is_active_requested = serializer.validated_data.get("is_active")
+
+        # Switching an assignment back on grants the role again: the same checks as assigning it.
+        if is_active_requested is True and not user_role.is_active:
+            guard_assignment(self.request, user_role.user_id, user_role.role)
 
         if is_active_requested is False:
             updated_ur = self._deactivate_userrole_safely(user_role, is_deletion=False)

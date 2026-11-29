@@ -45,7 +45,9 @@ class StaffMemberViewSet(viewsets.ModelViewSet):
         staff_member = self.get_object()
         user_id = staff_member.profile.user_id if staff_member.profile else None
         schema = connection.schema_name
-        revoke_all_roles = request.data.get("revoke_all_roles", True)
+        # Form data sends the text "false", which Python would read as true: parse it.
+        raw = request.data.get("revoke_all_roles", True)
+        revoke_all_roles = raw if isinstance(raw, bool) else str(raw).strip().lower() not in ("false", "0", "no", "off", "")
 
         with transaction.atomic():
             staff_member.is_active = False

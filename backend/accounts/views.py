@@ -292,7 +292,11 @@ class ChangePasswordView(APIView):
 
         log_action(request, action="password_changed", model_name="User", object_id=user.id)
 
-        return Response({"message": "Password updated successfully."})
+        # Every earlier session (this one included) was revoked above; give this browser a fresh one so the person
+        # who just changed their password is not signed out when the current access token expires.
+        response = Response({"message": "Password updated successfully."})
+        set_jwt_cookies(response, user)
+        return response
 
 
 class ForgotPasswordView(APIView):

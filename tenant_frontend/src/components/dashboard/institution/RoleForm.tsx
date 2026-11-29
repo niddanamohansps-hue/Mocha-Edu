@@ -115,7 +115,7 @@ export default function RoleForm({ initialData, permissionGroups, onSubmit, isSu
                     <Button type="button" variant="outline" size="xl" onClick={() => router.back()} className="flex-1 sm:flex-none">
                         Cancel
                     </Button>
-                    <Button type="submit" disabled={isSubmitting} size="xl" className="flex-1 sm:flex-none">
+                    <Button type="submit" disabled={isSubmitting || !!initialData?.is_system_role} size="xl" className="flex-1 sm:flex-none">
                         {isSubmitting ? (
                             <Loader2 className="h-4 w-4 animate-spin mr-2" />
                         ) : (
@@ -146,7 +146,7 @@ export default function RoleForm({ initialData, permissionGroups, onSubmit, isSu
                             {initialData?.is_system_role && (
                                 <p className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/20 p-3 rounded-xl flex items-start gap-2 border border-amber-100 dark:border-amber-900/30">
                                     <ShieldCheck className="h-4 w-4 mt-0.5" />
-                                    <span>System Role names cannot be changed, but you can modify their permissions.</span>
+                                    <span>System roles are built in and cannot be changed. To grant a different set of permissions, create a new role.</span>
                                 </p>
                             )}
 
@@ -263,7 +263,7 @@ export default function RoleForm({ initialData, permissionGroups, onSubmit, isSu
                     <Button type="button" variant="outline" size="xl" onClick={() => router.back()} className="flex-1 sm:flex-none">
                         Cancel
                     </Button>
-                    <Button type="submit" disabled={isSubmitting} size="xl" className="flex-1 sm:flex-none">
+                    <Button type="submit" disabled={isSubmitting || !!initialData?.is_system_role} size="xl" className="flex-1 sm:flex-none">
                         {isSubmitting ? (
                             <Loader2 className="h-4 w-4 animate-spin mr-2" />
                         ) : (

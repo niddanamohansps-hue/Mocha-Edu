@@ -104,7 +104,12 @@ export default function StudentsPage() {
             params.delete("section");
         }
 
-        params.delete("page"); // Reset to page 1 on filter change
+        // Back to page 1 only when a filter really changed: on opening the page (or pressing Back) the URL already
+        // holds these filters, and its ?page= must be kept.
+        const current = new URLSearchParams(searchParams.toString());
+        const filterChanged = ["search", "status", "level", "section"].some((k) => current.get(k) !== params.get(k));
+        if (!filterChanged) return;
+        params.delete("page");
         router.replace(`${pathname}?${params.toString()}`);
     }, [debouncedSearch, statusFilter, gradeFilter, sectionFilter]);
 
@@ -335,13 +340,16 @@ export default function StudentsPage() {
                                     </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end" className="w-56 p-1.5 rounded-xl shadow-lg border-slate-200/80 dark:border-slate-800">
-                                    <DropdownMenuItem
-                                        onClick={() => router.push("/dashboard/portal-access/students")}
-                                        className="flex items-center gap-2.5 p-2 rounded-lg cursor-pointer text-xs"
-                                    >
-                                        <Lock className="h-4 w-4 text-slate-500 shrink-0" />
-                                        <span>Portal Access Activation</span>
-                                    </DropdownMenuItem>
+                                    {/* The portal-access page and its API need activate_student_portal, not add_student. */}
+                                    {(isOwner || can("activate_student_portal")) && (
+                                        <DropdownMenuItem
+                                            onClick={() => router.push("/dashboard/portal-access/students")}
+                                            className="flex items-center gap-2.5 p-2 rounded-lg cursor-pointer text-xs"
+                                        >
+                                            <Lock className="h-4 w-4 text-slate-500 shrink-0" />
+                                            <span>Portal Access Activation</span>
+                                        </DropdownMenuItem>
+                                    )}
                                     <DropdownMenuItem
                                         onClick={() => router.push("/dashboard/students/promotion")}
                                         className="flex items-center gap-2.5 p-2 rounded-lg cursor-pointer text-xs"

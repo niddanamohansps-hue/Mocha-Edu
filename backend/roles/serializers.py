@@ -54,6 +54,9 @@ class RoleSerializer(serializers.ModelSerializer):
 
         caller_codenames = {code for codes in granted.values() for code in codes}
         requested_codenames = {p.codename for p in permissions}
+        # On an edit only what is being added counts: keeping a permission the role already grants is not granting it.
+        if self.instance is not None:
+            requested_codenames -= set(self.instance.permissions.values_list("codename", flat=True))
         unauthorized = requested_codenames - caller_codenames
 
         if unauthorized:

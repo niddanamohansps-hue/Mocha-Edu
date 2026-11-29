@@ -1155,3 +1155,68 @@ class Batch2SecurityAcceptanceTests(TransactionTestCase):
             req2.tenant = self.school_a
             perms2 = role_permissions(req2)
             self.assertIn("edit_marks", perms2.get("staff", frozenset()))
+
+    # =========================================================================
+    # Review fixes: reactivation and assignment respect the same guards as assigning, and an edit's ceiling counts
+    # only what is added.
+    # =========================================================================
+
+    def test_b2_rev_01_reactivating_an_owner_role_needs_an_owner(self):
+        admin = self._make_user("b2_rev01_admin")
+        target = self._make_user("b2_rev01_target")
+        self._make_profile(self.school_a, admin)
+        self._make_profile(self.school_a, target)
+        self._give_role(self.school_a, admin, "admin", ["change_role"], is_system_role=True)
+        dormant = self._give_role(self.school_a, target, "owner", is_system_role=True, is_active=False)
+        mine = self._give_role(self.school_a, admin, "owner", is_system_role=True, is_active=False)
+
+        client = self._auth_client(admin, self.DOMAIN_A)
+        with tenant_context(self.school_a):
+            other = client.patch(f"/api/roles/user-roles/{dormant.id}/", {"is_active": True}, format="json",
+                                 HTTP_HOST=self.DOMAIN_A)
+            own = client.patch(f"/api/roles/user-roles/{mine.id}/", {"is_active": True}, format="json",
+                               HTTP_HOST=self.DOMAIN_A)
+        self.assertEqual(other.status_code, status.HTTP_403_FORBIDDEN, other.data)
+        self.assertEqual(own.status_code, status.HTTP_403_FORBIDDEN, own.data)
+        with tenant_context(self.school_a):
+            self.assertFalse(UserRole.objects.filter(role__slug="owner", is_active=True,
+                                                     user__in=[admin, target]).exists())
+
+    def test_b2_rev_02_nobody_assigns_a_role_stronger_than_their_own(self):
+        admin = self._make_user("b2_rev02_admin")
+        target = self._make_user("b2_rev02_target")
+        self._make_profile(self.school_a, admin)
+        self._make_profile(self.school_a, target)
+        self._give_role(self.school_a, admin, "subadmin", ["view_role", "change_role"])
+        with tenant_context(self.school_a):
+            strong = Role.objects.create(name="Payroll", slug="payroll-rev02")
+            strong.permissions.set([Permission.objects.get(codename="edit_marks")])
+            weak = Role.objects.create(name="Viewer", slug="viewer-rev02")
+            weak.permissions.set([Permission.objects.get(codename="view_role")])
+
+        client = self._auth_client(admin, self.DOMAIN_A)
+        with tenant_context(self.school_a):
+            refused = client.post("/api/roles/user-roles/", {"user_id": str(target.id), "role_id": str(strong.id)},
+                                  format="json", HTTP_HOST=self.DOMAIN_A)
+            allowed = client.post("/api/roles/user-roles/", {"user_id": str(target.id), "role_id": str(weak.id)},
+                                  format="json", HTTP_HOST=self.DOMAIN_A)
+        self.assertEqual(refused.status_code, status.HTTP_403_FORBIDDEN, refused.data)
+        self.assertIn("edit_marks", str(refused.data))
+        self.assertEqual(allowed.status_code, status.HTTP_201_CREATED, allowed.data)
+
+    def test_b2_rev_03_editing_a_role_checks_only_added_permissions(self):
+        admin = self._make_user("b2_rev03_admin")
+        self._make_profile(self.school_a, admin)
+        self._give_role(self.school_a, admin, "subadmin", ["view_role", "change_role"])
+        with tenant_context(self.school_a):
+            clerk = Role.objects.create(name="Grader", slug="grader-rev03")
+            marks = Permission.objects.get(codename="edit_marks")
+            view = Permission.objects.get(codename="view_role")
+            clerk.permissions.set([marks])
+
+        client = self._auth_client(admin, self.DOMAIN_A)
+        with tenant_context(self.school_a):
+            renamed = client.patch(f"/api/roles/{clerk.id}/",
+                                   {"name": "Senior Grader", "permission_ids": [str(marks.id), str(view.id)]},
+                                   format="json", HTTP_HOST=self.DOMAIN_A)
+        self.assertEqual(renamed.status_code, status.HTTP_200_OK, renamed.data)
