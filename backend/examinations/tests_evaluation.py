@@ -472,7 +472,8 @@ class EvaluatorIdentityTests(CorrectionBase):
         self.assertEqual(self._do("issue", ev).data["code"], "evaluator_login_changed")
         mine = self._req(PaperEvaluationViewSet, {"get": "mine"}, "get", other)
         self.assertEqual(len(mine.data), 1)  # found by the login the person has now
-        self.assertEqual(self._req(PaperEvaluationViewSet, {"get": "mine"}, "get", self.ev1.login_user).data, [])
+        # The old login no longer belongs to the school at all, so it is turned away before seeing anything.
+        self.assertEqual(self._req(PaperEvaluationViewSet, {"get": "mine"}, "get", self.ev1.login_user).status_code, 403)
         again = self._assign(self.ev1, version=ev["version"])  # assigning the same person again refreshes it
         self.assertEqual(again.status_code, 200, again.data)
         issued = self._do("issue", again.data).data

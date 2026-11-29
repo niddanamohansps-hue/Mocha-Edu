@@ -10,6 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.tenant_access import IsTenantMember
 from roles.permissions import HasPermission
 
 from . import handover
@@ -35,10 +36,11 @@ def _answer(exc):
     return Response({"error": str(exc), "code": exc.code}, status=exc.status)
 
 
-class _SchoolOnly:
-    """Handover records live in a school's schema; outside one there is nothing to find."""
+class _SchoolOnly(APIView):
+    """Handover records live in a school's schema; outside one there is nothing to find.
+    Only members of this school get in (as the default policy would require); each action then checks roles."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsTenantMember]
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
