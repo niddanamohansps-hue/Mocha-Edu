@@ -208,11 +208,11 @@ Priority: P0 Critical · P1 High · P2 Medium · P3 Low.
 | 96 | Exams | Published result access | ✅ | Y | Y | Y | Y | Y | P0 | Gated to student and parent |
 | 97 | Exams | Student result view | ✅ | Y | Y | Y | Y | Y | P0 | StudentResultsView |
 | 98 | Exams | Parent result view | ✅ | Y | Y | Y | Y | Y | P0 | ChildResultsView |
-| 99 | Exams | Result reports | 🟡 | Y | P | Y | — | Y | P1 | Below-passing only |
-| 100 | Exams | Report card generation | 🟡 | Y | P | Y | — | Y | P1 | Report-card view is data, not a printable card |
+| 99 | Exams | Result reports | ✅ | Y | Y | Y | Y | Y | P1 | Exam analytics, marks progress, room reports (`analytics.py`) |
+| 100 | Exams | Report card generation | ✅ | Y | Y | Y | Y | Y | P1 | Printable A4 report card (`report-card` page) |
 | 101 | Exams | Grade configuration | ✅ | Y | Y | Y | Y | Y | P1 | GradeBoundary per academic year |
-| 102 | Exams | Rank / position | 🔴 | N | N | N | N | N | P1 | Not computed |
-| 103 | Exams | Transcript | 🔴 | N | N | N | N | N | P2 | Not present |
+| 102 | Exams | Rank / position | ✅ | Y | Y | Y | Y | Y | P1 | Rank list (`ranking.py`, `rank-list` page) |
+| 103 | Exams | Transcript | ✅ | Y | Y | Y | Y | Y | P2 | Printable transcript (`transcript` page) |
 
 ### I. Fees / Finance
 
@@ -493,11 +493,11 @@ Priority: P0 Critical · P1 High · P2 Medium · P3 Low.
 - **Missing:** absence notifications to parents, correction approval, biometric (FUTURE).
 
 ### Examinations / Results
-- **Overall:** ✅ IMPLEMENTED for core cycle; 🟡 for report card and reports; 🔴 for rank and transcript.
-- **Backend:** ExamType, Examination, ExamSchedule, ExamMark, ExamResult (immutable), GradeBoundary, bulk calculation.
-- **Frontend:** examinations, marks, results, grading.
-- **Testing:** 73 tests.
-- **Missing:** rank and position, transcript, printable report card, exam analytics.
+- **Overall:** ✅ IMPLEMENTED, from set-up to published results (updated on `feature/exams-c2-and-question-papers`).
+- **Backend:** exam types, schedules and components, date sheet, approval; seating allocation, invigilation, admit cards, hall attendance (incl. late), room reports, malpractice; script handover, evaluation, returns and shortfalls; marks with change history, moderation, rechecks; immutable results, rank list, report card, transcript, analytics, supplementary exams; question bank with Excel import.
+- **Frontend:** a page for each of the above, plus student self-service (`my-exams`) and evaluator pages (`script-inbox`, `my-evaluation`).
+- **Testing:** examinations + question_bank: 645 backend tests; 347 frontend tests.
+- **Missing:** quiz auto-grading into continuous assessment (P3, LMS); exam periods on the academic calendar.
 
 ### Fees / Finance
 - **Overall:** ✅ IMPLEMENTED for the fee cycle; 🟡 for gateway, refunds and reporting; 🔴 for scholarships and installments.
@@ -571,7 +571,7 @@ Ranked by business importance, dependency position, ERP necessity, and user valu
 | 6 | Student documents and certificates (TC, bonafide) | 🔴 Missing | P1 | Frequent administrative requests; depends on transfer workflow |
 | 7 | Student transfer and withdrawal workflow | 🟡 Partial | P1 | Status values exist without the process |
 | 8 | Academic year as a real entity | 🟡 Partial | P1 | Every module relies on a string convention; risk of drift |
-| 9 | Rank and transcript | 🔴 Missing | P1 | Expected in exam results cycle |
+| 9 | Rank and transcript | ✅ Done | P1 | Rank list and transcript on the exams branch |
 | 10 | Library (catalogue, issue, return, fines) | 🔴 Missing | P1 | Common school ERP module |
 | 11 | Quizzes and course progress | 🔴 Missing | P1 | Expected for LMS credibility |
 | 12 | Calendar and events | 🔴 Missing | P1 | Drives timetable, exams and announcements |

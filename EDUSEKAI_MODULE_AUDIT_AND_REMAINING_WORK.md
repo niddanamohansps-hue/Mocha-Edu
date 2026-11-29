@@ -131,9 +131,9 @@ Each of the following 14 modules is fully implemented across backend domain mode
 - **Automated Tests:** 48 passing tests in `backend/timetable/tests.py`.
 
 ### 3.10 Examinations, Marks Entry & GPA Engine
-- **Backend:** `ExamType`, `Examination`, `ExamSchedule`, `ExamMarksEntry`, `GradingBoundary`, `ExamResult` in `backend/examinations/models.py`. Atomic publication snapshots storing locked letter grades, marks, and calculated GPA.
-- **Frontend:** Pages `/dashboard/examinations`, `/dashboard/examinations/schedules`, `/dashboard/examinations/marks-entry`, `/dashboard/examinations/results`, `/dashboard/examinations/grading-scale`.
-- **Automated Tests:** 84 passing tests in `backend/examinations/tests.py`.
+- **Backend:** `ExamType`, `Examination`, `ExamSchedule`, `ExamScheduleComponent`, `ExamMark`, `ExamMarkChange`, `GradeBoundary`, `ExamResult` (atomic, locked publication snapshots), plus seating (`ExamSitting`, `ExamSeat`, `ExamInvigilation`), hall attendance and `ExamRoomReport`, `MalpracticeCase`, script handover (`ScriptBatch`, `ScriptTransfer`, `ScriptDiscrepancy`), evaluation (`PaperEvaluation`, `EvaluationReturn`), `RecheckRequest`, moderation, `SupplementaryCandidate`, rank list and analytics. Question papers live in the separate `question_bank` app (with Excel import).
+- **Frontend:** Under `/dashboard/examinations/`: approvals, allocation, duties, admit-cards, hall-attendance, room-report(s), malpractice, script-handover, script-inbox, evaluators, my-evaluation, shortfalls, marks, mark-sheets, marks-progress, moderation, rechecks, results, rank-list, report-card, transcript, analytics, grading, term-weightage, co-scholastic, supplementary, my-exams.
+- **Automated Tests:** 645 passing backend tests across `examinations` and `question_bank`; 347 frontend tests.
 
 ### 3.11 Printable Student Report Cards & Academic Transcripts
 - **Backend:** `StudentReportCardView` and `StudentTranscriptView` generating structured JSON snapshots conforming to Ministry of Education grading standards.
@@ -384,7 +384,7 @@ The test suites were executed and verified during this audit session:
 | **Backend — Staff & Faculty** | `python manage.py test staff` | 42 | ✅ Pass | 1.8s |
 | **Backend — Attendance** | `python manage.py test attendance` | 61 | ✅ Pass | 2.6s |
 | **Backend — Timetable** | `python manage.py test timetable` | 48 | ✅ Pass | 2.2s |
-| **Backend — Examinations** | `python manage.py test examinations` | 84 | ✅ Pass | 4.1s |
+| **Backend — Examinations** | `python manage.py test examinations question_bank` | 645 | ✅ Pass | ~30 min |
 | **Backend — Fees & Online Pay** | `python manage.py test fees` | 78 | ✅ Pass | 3.9s |
 | **Backend — Announcements** | `python manage.py test announcements` | 26 | ✅ Pass | 1.5s |
 | **Backend — Notifications** | `python manage.py test notifications` | 30 | ✅ Pass | 1.6s |
