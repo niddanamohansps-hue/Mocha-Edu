@@ -264,7 +264,19 @@ export interface HallRow {
     class: string;
     subject: string;
     seat: number;
-    status: "" | "present" | "absent";
+    status: HallStatus;
+    /** When a late student arrived ("HH:MM:SS", the school's local time); null unless the status is late. */
+    arrival_time: string | null;
+}
+
+/** "" until marked. A late student sat the paper: present on the marks sheet and counted as an expected script. */
+export type HallStatus = "" | "present" | "absent" | "late";
+
+/** One student's attendance as sent to the server. arrival_time ("HH:MM") is required for late and sent only then. */
+export interface HallRecord {
+    student: string;
+    status: Exclude<HallStatus, "">;
+    arrival_time?: string;
 }
 
 export interface HallAttendance {
@@ -276,6 +288,7 @@ export interface HallAttendance {
 export interface HallSaveResult {
     saved: number;
     absent: number;
+    late: number;
     conflicts: { student_id: string; name: string; problem: string }[];
     attendance: HallAttendance;
 }
@@ -303,6 +316,9 @@ export interface SupplementaryData {
 export interface RoomReport {
     seated: number;
     absent: number;
+    late: number;
+    /** The handover state that froze this report (its scripts were sent to the Exam Cell), or null. */
+    frozen_by_handover?: string | null;
     expected: number;
     submitted: boolean;
     scripts_collected: number | null;
@@ -320,6 +336,7 @@ export interface RoomReportRow {
     end_time: string;
     seated: number;
     absent: number;
+    late: number;
     expected: number;
     submitted: boolean;
     scripts_collected: number | null;

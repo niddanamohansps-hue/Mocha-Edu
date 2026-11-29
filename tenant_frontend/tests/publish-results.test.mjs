@@ -42,7 +42,9 @@ describe("Publishing results: 1. normal publishing", () => {
         assert.deepEqual(publishBody(undefined), {});
     });
     it("the Publish Results button still goes through the same publish call, with the existing visibility rule", () => {
-        assert.match(page, /onClick=\{\(\) => publishResults\(selectedExam\)\}/);
+        // The button asks first (PublishConfirmDialog); confirming publishes the same examination.
+        assert.match(page, /onClick=\{\(\) => setConfirmPublish\(\{ id: selectedExam\.id, name: selectedExam\.name \}\)\}/);
+        assert.match(page, /publishResults\(confirmPublish\);/);
         assert.match(page, /canPublish && !selectedExam\.is_published && \(!twoPerson \|\| \(selectedExam\.publication_requested_by_user_id && selectedExam\.publication_requested_by_user_id !== me\?\.id\)\)/);
     });
 });

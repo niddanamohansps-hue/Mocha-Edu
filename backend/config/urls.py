@@ -67,7 +67,8 @@ def protected_media_serve(request, path, document_root=None, show_indexes=False)
         or norm_path.startswith("expense_receipts/")
         or norm_path.startswith("homework/")
         or norm_path.startswith("recruitment_resumes/")
-        or norm_path in ("submissions", "admission_documents", "leave_documents", "expense_receipts", "homework", "recruitment_resumes")
+        or norm_path.startswith("question_bank/")
+        or norm_path in ("submissions", "admission_documents", "leave_documents", "expense_receipts", "homework", "recruitment_resumes", "question_bank")
     ):
         from django.http import HttpResponseForbidden
         return HttpResponseForbidden("Direct access to private files is forbidden. Use authorized API endpoints.")

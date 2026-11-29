@@ -91,8 +91,9 @@ class Question(models.Model):
     # The content a version records and a duplicate check compares.
     CONTENT_FIELDS = (
         "question_type", "difficulty", "marks", "body", "options", "answer", "explanation", "marking_scheme",
-        "learning_outcome", "chapter_id", "topic_id",
+        "learning_outcome", "chapter_id", "topic_id", "parts", "parts_to_attempt",
     )
+    MAX_PARTS = 8
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     subject = models.ForeignKey("academics.Subject", on_delete=models.PROTECT, related_name="questions")
@@ -108,6 +109,11 @@ class Question(models.Model):
     explanation = models.TextField(blank=True)
     marking_scheme = models.TextField(blank=True, help_text="How marks are given, for written answers.")
     learning_outcome = models.CharField(max_length=255, blank=True)
+    # A case-based question's parts (i), (ii)...: [{"body", "marks", "options": [{"text", "is_correct"}], "answer",
+    # "marking_scheme"}]. The question's marks are what a student can score: the sum of the parts, or, when students
+    # answer only ``parts_to_attempt`` of them (which then all carry the same marks), that many parts' marks.
+    parts = models.JSONField(default=list, blank=True)
+    parts_to_attempt = models.PositiveSmallIntegerField(null=True, blank=True)
 
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
     version = models.PositiveIntegerField(default=1)
@@ -135,6 +141,40 @@ class Question(models.Model):
 
     def __str__(self):
         return self.body[:60]
+
+
+def question_image_path(instance, filename):
+    """question_bank/<school schema>/<random id>.<png|jpg>: never guessable, never the uploaded name."""
+    from django.db import connection
+
+    return f"question_bank/{connection.schema_name}/{instance.id}.{instance.extension}"
+
+
+class QuestionImage(models.Model):
+    """A picture placed in a question's text as ``[[img:<id>]]``. Never changed after upload: a new picture is a new
+    row, so every version of a question and every frozen paper keeps showing what it was approved with. Files are
+    served only through the API, never as public media."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    question = models.ForeignKey("Question", on_delete=models.CASCADE, related_name="images")
+    file = models.FileField(upload_to=question_image_path)
+    extension = models.CharField(max_length=4)
+    content_type = models.CharField(max_length=20)
+    sha256 = models.CharField(max_length=64)
+    width = models.PositiveIntegerField()
+    height = models.PositiveIntegerField()
+    size_bytes = models.PositiveIntegerField()
+    uploaded_by_user_id = models.UUIDField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [models.CheckConstraint(condition=Q(extension__in=["png", "jpg"]), name="qb_image_extension_known")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("A question image cannot be changed. Upload a new one.")
+        super().save(*args, **kwargs)
 
 
 class QuestionVersion(models.Model):
@@ -240,6 +280,9 @@ class PaperSection(models.Model):
     order = models.PositiveSmallIntegerField(default=1)
     title = models.CharField(max_length=100)
     instructions = models.CharField(max_length=500, blank=True)
+    # "Answer any N of these": every main question in the section then carries the same marks, the section is worth
+    # N times that, and none of its questions has an "OR" alternative.
+    attempt_count = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
 
     class Meta:
         ordering = ["paper", "order"]
@@ -279,6 +322,8 @@ class PaperQuestion(models.Model):
     question_version = models.PositiveIntegerField()
     order = models.PositiveSmallIntegerField(default=1)
     marks = models.DecimalField(max_digits=5, decimal_places=2)
+    # Internal choice: printed as "OR" under the main question, with the same marks and number; counts once.
+    alternative_of = models.OneToOneField("self", null=True, blank=True, on_delete=models.CASCADE, related_name="alternative")
 
     class Meta:
         ordering = ["section__order", "order"]

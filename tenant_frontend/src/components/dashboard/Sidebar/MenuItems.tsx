@@ -24,7 +24,10 @@ import { SidebarItemType } from "@/components/dashboard/Sidebar/SidebarItem";
 
 export const getMenuItems = (
     user: { active_role?: string; [key: string]: unknown } | null | undefined,
-    can: (permission: string) => boolean
+    can: (permission: string) => boolean,
+    // Shown while the school has script handover on, or has custody records an administrator may still need.
+    // evaluators: may open the Evaluators page (handover on); myEvaluation: has papers assigned to evaluate.
+    options: { scriptHandover?: boolean; evaluators?: boolean; myEvaluation?: boolean } = {},
 ): SidebarItemType[] => {
     // 1. Dashboard (Global)
     const menuItems: SidebarItemType[] = [
@@ -231,6 +234,16 @@ export const getMenuItems = (
     }
     if (can("manage_exam_allocation")) {
         logisticsChildren.push({ label: "Room Reports", href: "/dashboard/examinations/room-reports" });
+    }
+    if (options.scriptHandover && (can("receive_exam_scripts") || can("manage_script_handover") || can("view_script_handover"))) {
+        logisticsChildren.push({ label: "Script Inbox", href: "/dashboard/examinations/script-inbox" });
+    }
+    if (options.evaluators) {
+        logisticsChildren.push({ label: "Evaluators", href: "/dashboard/examinations/evaluators" });
+        logisticsChildren.push({ label: "Script Shortfalls", href: "/dashboard/examinations/shortfalls" });
+    }
+    if (options.myEvaluation) {
+        logisticsChildren.push({ label: "My Evaluation", href: "/dashboard/examinations/my-evaluation" });
     }
     if (can("report_exam_malpractice") || can("decide_exam_malpractice")) {
         logisticsChildren.push({ label: "Malpractice", href: "/dashboard/examinations/malpractice" });
@@ -582,7 +595,7 @@ const CHILD_ORDER: Record<string, string[]> = {
     Examinations: ["Setup & Rules", "Question Papers", "Exam Day Logistics", "Marks & Results"],
     "Setup & Rules": ["Exam Schedule", "Grading", "Term Weightage", "Co-scholastic"],
     "Question Papers": ["Question Bank", "Questions to Review", "Paper Builder"],
-    "Exam Day Logistics": ["Rooms & Invigilators", "Admit Cards", "Exam Duties", "Room Reports", "Malpractice"],
+    "Exam Day Logistics": ["Rooms & Invigilators", "Admit Cards", "Exam Duties", "Room Reports", "Script Inbox", "Evaluators", "Script Shortfalls", "My Evaluation", "Malpractice"],
     "Marks & Results": [
         "Marks Entry", "Marks Progress", "Marks Approval", "Mark Sheets", "Moderation",
         "My Exams", "Results", "Rank List", "Analytics", "Supplementary", "Rechecks",

@@ -38,7 +38,7 @@ class ExamSittingViewSet(viewsets.ViewSet):
     """Rooms and invigilators per sitting. Reading needs view_examinations; changing needs manage_exam_allocation."""
 
     def get_permissions(self):
-        write = self.action in ("sync", "allocate_rooms", "allocate_invigilators", "move_seat")
+        write = self.action in ("sync", "allocate_rooms", "allocate_invigilators", "move_seat", "clear_seating")
         return [IsAuthenticated(), HasPermission("manage_exam_allocation" if write else "view_examinations")]
 
     def _sitting(self, pk):
@@ -51,7 +51,11 @@ class ExamSittingViewSet(viewsets.ViewSet):
     @action(detail=False, methods=["post"], url_path="sync")
     def sync(self, request):
         examination = object_or_404(Examination, request.data.get("examination"), "examination")
-        return Response([allocation.sitting_summary(s) for s in allocation.sync_sittings(examination)])
+        try:
+            sittings = allocation.sync_sittings(examination, request=request)
+        except allocation.AllocationError as exc:
+            raise _fail(exc)
+        return Response([allocation.sitting_summary(s) for s in sittings])
 
     def retrieve(self, request, pk=None):
         return Response(allocation.build_sitting_plan(self._sitting(pk)))
@@ -80,6 +84,15 @@ class ExamSittingViewSet(viewsets.ViewSet):
         except allocation.AllocationError as exc:
             raise _fail(exc)
         return Response(allocation.build_sitting_plan(sitting))
+
+    @action(detail=True, methods=["post"], url_path="clear-seating")
+    def clear_seating(self, request, pk=None):
+        """Remove the sitting's seats and duties (refused once the hall has recorded attendance or a room report)."""
+        sitting = self._sitting(pk)
+        try:
+            return Response(allocation.clear_seating(sitting, request=request))
+        except allocation.AllocationError as exc:
+            raise _fail(exc)
 
     @action(detail=True, methods=["post"], url_path="allocate-invigilators")
     def allocate_invigilators(self, request, pk=None):

@@ -8,14 +8,17 @@ from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.parsers import MultiPartParser
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
 
 from accounts.tenant_access import HasAnyPermission
 from core.audit import log_action
 from core.pagination import StandardResultsPagination
 from roles.permissions import HasPermission
 
-from . import services
-from .models import Chapter, Question, SubjectReviewer, Topic
+from . import images, services
+from .models import Chapter, Question, QuestionImage, SubjectReviewer, Topic
 from .serializers import (
     ChapterSerializer,
     QuestionInputSerializer,
@@ -166,6 +169,17 @@ class QuestionViewSet(TenantOnlyMixin, mixins.ListModelMixin, mixins.RetrieveMod
                    changes={"version": question.version, "comment": serializer.validated_data["comment"][:200]})
         return self._out(question)
 
+    @action(detail=True, methods=["post"], url_path="images", parser_classes=[MultiPartParser])
+    def upload_image(self, request, pk=None):
+        upload = request.FILES.get("file")
+        if upload is None:
+            return Response({"file": ["Choose a PNG or JPEG picture."]}, status=status.HTTP_400_BAD_REQUEST)
+        image = services.add_image(request=request, question=self.get_object(), upload=upload)
+        log_action(request, action="question_image_added", model_name="Question", object_id=image.question_id,
+                   changes={"image": str(image.id), "bytes": image.size_bytes})
+        return Response({"id": str(image.id), "width": image.width, "height": image.height, "token": f"[[img:{image.id}]]"},
+                        status=status.HTTP_201_CREATED)
+
     @action(detail=True, methods=["post"])
     def archive(self, request, pk=None):
         question = services.archive_question(request=request, question=self.get_object())
@@ -201,3 +215,74 @@ class MyScopeView(TenantOnlyMixin, APIView):
             "can_write": describe(services.authorable_subject_ids(request)),
             "can_review": describe(services.reviewable_subject_ids(request)),
         })
+
+
+class QuestionImageView(TenantOnlyMixin, APIView):
+    """One picture, to whoever may see its question or open a paper that uses it; anyone else gets not found."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        image = get_object_or_404(QuestionImage.objects.select_related("question"), pk=pk)
+        if not images.may_view(request, image):
+            raise NotFound()
+        response = FileResponse(image.file.open("rb"), content_type=image.content_type)
+        response["Cache-Control"] = "private, max-age=3600"
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Disposition"] = "inline"
+        return response
+
+
+class QuestionImportTemplateView(TenantOnlyMixin, APIView):
+    """The Excel template for importing questions, with a "How to fill" sheet."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HasAnyPermission("create_questions", "manage_question_bank")]
+
+    def get(self, request):
+        from django.http import HttpResponse
+        from core.bulk_import import template_xlsx
+
+        from . import importer
+
+        response = HttpResponse(
+            template_xlsx("Questions", importer.COLUMNS, importer.NOTES),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = 'attachment; filename="edusekai-questions-template.xlsx"'
+        return response
+
+
+class QuestionImportView(TenantOnlyMixin, APIView):
+    """multipart {file, confirm}. Checks every row and saves nothing, unless confirm=true and no row has a problem:
+    then every ready row becomes the uploader's draft, in one go. Duplicates are skipped and listed."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HasAnyPermission("create_questions", "manage_question_bank")]
+    parser_classes = [MultiPartParser]
+
+    def post(self, request):
+        from . import importer
+
+        upload = request.FILES.get("file")
+        if upload is None:
+            return Response({"file": ["Choose the filled template to upload."]}, status=status.HTTP_400_BAD_REQUEST)
+        result = importer.check(request, upload)
+        body = {
+            "ready": len(result["ready"]),
+            "skipped": result["skipped"],
+            "errors": sorted(result["errors"], key=lambda e: e["row"])[:500],
+            "error_count": len(result["errors"]),
+            "preview": [importer.preview(row, data) for row, data in result["ready"][:50]],
+            "saved": 0,
+        }
+        confirm = str(request.data.get("confirm", "")).lower() in ("true", "1", "yes")
+        if result["errors"]:
+            return Response(body, status=status.HTTP_400_BAD_REQUEST)
+        if not confirm or not result["ready"]:
+            return Response(body)
+        created = importer.save(request, result["ready"])
+        body["saved"] = len(created)
+        log_action(request, action="questions_imported", model_name="Question", object_id=None,
+                   changes={"file": upload.name[:100], "saved": len(created), "skipped": len(result["skipped"])})
+        return Response(body, status=status.HTTP_201_CREATED)

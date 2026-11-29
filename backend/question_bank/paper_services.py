@@ -18,7 +18,7 @@ import random
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -162,7 +162,7 @@ def _specificity(rule):
 
 def unmet_rules(section, items=None):
     """Each rule's shortfall in a section, matching every question to at most one rule, most specific rule first."""
-    items = list(items if items is not None else section.items.select_related("question"))
+    items = main_items(items if items is not None else section.items.select_related("question"))
     free = list(items)
     shortfall = []
     for rule in sorted(section.rules.all(), key=_specificity):
@@ -204,6 +204,26 @@ def blueprint_summary(paper):
     return {"planned_marks": f"{planned:.2f}" if planned is not None else None, "rules": rows}
 
 
+def main_items(items):
+    """The questions that take a number: an "OR" alternative shares its main question's number and marks."""
+    return [i for i in items if i.alternative_of_id is None]
+
+
+def section_marks(section, items):
+    """What a student can score in a section: each main question once, or N questions' marks when the section
+    says "answer any N" (its questions then all carry the same marks)."""
+    mains = main_items(items)
+    if section.attempt_count and mains:
+        return mains[0].marks * min(section.attempt_count, len(mains))
+    return sum((i.marks for i in mains), Decimal("0"))
+
+
+def scored_marks(paper, items=None):
+    """What a student can score on the whole paper. This is what must equal its total marks."""
+    items = list(items if items is not None else paper.items.all())
+    return sum((section_marks(s, [i for i in items if i.section_id == s.id]) for s in paper.sections.all()), Decimal("0"))
+
+
 def problems(paper):
     """Everything that stops this paper being submitted or approved, as plain sentences. Empty means it is ready."""
     found = []
@@ -213,14 +233,27 @@ def problems(paper):
     items = list(paper.items.select_related("question", "section"))
     if not items:
         return found + ["The paper has no questions."]
-    total = sum((i.marks for i in items), Decimal("0"))
+    total = scored_marks(paper, items)
     if total != paper.total_marks:
         found.append(f"The questions add up to {_marks(total)} marks; the paper is for {_marks(paper.total_marks)}.")
     for item in items:
         if item.question.status != Question.Status.APPROVED:
             found.append(f"A question in {item.section.title} is no longer approved ({item.question.get_status_display().lower()}). Remove it.")
+    by_id = {i.id: i for i in items}
+    for item in items:
+        main = by_id.get(item.alternative_of_id)
+        if main is not None and item.marks != main.marks:
+            found.append(f"In {item.section.title}, an \"OR\" question carries {_marks(item.marks)} marks but its pair carries {_marks(main.marks)}.")
     for section in paper.sections.prefetch_related("rules__chapter"):
-        in_section = [i for i in items if i.section_id == section.id]
+        everything = [i for i in items if i.section_id == section.id]
+        in_section = main_items(everything)
+        if section.attempt_count:
+            if len(in_section) <= section.attempt_count:
+                found.append(f"{section.title} lets students answer any {section.attempt_count}, so it needs more than {section.attempt_count} questions; it has {len(in_section)}.")
+            if len({i.marks for i in in_section}) > 1:
+                found.append(f"{section.title} lets students answer any {section.attempt_count}, so all its questions must carry the same marks.")
+            if len(everything) != len(in_section):
+                found.append(f"{section.title} lets students answer any {section.attempt_count}, so it cannot also have \"OR\" questions.")
         rules = list(section.rules.all())
         if rules:
             needed = sum(r.count for r in rules)
@@ -246,12 +279,25 @@ def problems(paper):
 
 # --- Building a draft ---------------------------------------------------------------------------------------------
 
-def add_question(*, paper, section, question):
+def add_question(*, paper, section, question, alternative_of=None):
+    """Put an approved question in a section; with ``alternative_of``, as the "OR" choice to that question."""
     with transaction.atomic():
         paper = _locked(paper)
         _require_draft(paper)
         if section.paper_id != paper.id:
             raise serializers.ValidationError({"section": "That section belongs to another paper."})
+        if alternative_of is not None:
+            main = PaperQuestion.objects.select_for_update().select_related("section").get(pk=alternative_of.pk)
+            if main.paper_id != paper.id or main.section_id != section.id:
+                raise serializers.ValidationError({"alternative_of": "An \"OR\" question goes in the same section as its pair."})
+            if main.alternative_of_id is not None:
+                raise serializers.ValidationError({"alternative_of": "That question is itself an \"OR\" choice. Pair with the main question."})
+            if PaperQuestion.objects.filter(alternative_of=main).exists():
+                raise serializers.ValidationError({"alternative_of": "That question already has an \"OR\" choice."})
+            if main.section.attempt_count:
+                raise serializers.ValidationError({"alternative_of": "This section lets students answer any of its questions, so it has no \"OR\" questions."})
+            if question.marks != main.marks:
+                raise serializers.ValidationError({"question": f"An \"OR\" question must carry the same marks as its pair ({_marks(main.marks)})."})
         question = Question.objects.select_for_update().get(pk=question.pk)
         if question.subject_id != paper.subject_id:
             raise serializers.ValidationError({"question": "That question is for another subject."})
@@ -264,6 +310,7 @@ def add_question(*, paper, section, question):
         order = (section.items.order_by("-order").values_list("order", flat=True).first() or 0) + 1
         return PaperQuestion.objects.create(
             paper=paper, section=section, question=question, question_version=question.version, order=order, marks=question.marks,
+            alternative_of=alternative_of,
         )
 
 
@@ -343,21 +390,37 @@ def send_back(*, request, paper, comment):
 
 def freeze(paper):
     """The full, final content of the paper: what is printed, and what the answer key shows."""
-    sections = []
+    def entry(item, number):
+        q = item.question
+        return {
+            "number": number, "marks": str(item.marks), "question_id": str(item.question_id), "version": item.question_version,
+            "type": q.question_type, "difficulty": q.difficulty, "body": q.body,
+            "options": [o["text"] for o in q.options],
+            "correct": [i for i, o in enumerate(q.options) if o["is_correct"]],
+            "answer": q.answer, "explanation": q.explanation, "marking_scheme": q.marking_scheme,
+            "chapter": q.chapter.name if q.chapter_id else "",
+            "parts": [{
+                "body": p["body"], "marks": p["marks"], "options": [o["text"] for o in p.get("options") or []],
+                "correct": [i for i, o in enumerate(p.get("options") or []) if o["is_correct"]],
+                "answer": p.get("answer", ""), "marking_scheme": p.get("marking_scheme", ""),
+            } for p in q.parts or []],
+            "parts_to_attempt": q.parts_to_attempt,
+        }
+
+    # Numbered straight through the paper (1, 2, 3 ... across sections); an "OR" choice shares its pair's number.
+    sections, number = [], 0
     for section in paper.sections.all():
-        items = section.items.select_related("question__chapter", "question__topic")
-        sections.append({
-            "title": section.title, "instructions": section.instructions,
-            "questions": [{
-                "number": index, "marks": str(item.marks), "question_id": str(item.question_id), "version": item.question_version,
-                "type": item.question.question_type, "difficulty": item.question.difficulty, "body": item.question.body,
-                "options": [o["text"] for o in item.question.options],
-                "correct": [i for i, o in enumerate(item.question.options) if o["is_correct"]],
-                "answer": item.question.answer, "explanation": item.question.explanation,
-                "marking_scheme": item.question.marking_scheme,
-                "chapter": item.question.chapter.name if item.question.chapter_id else "",
-            } for index, item in enumerate(items, start=1)],
-        })
+        items = list(section.items.select_related("question__chapter", "question__topic"))
+        alternatives = {i.alternative_of_id: i for i in items if i.alternative_of_id}
+        questions = []
+        for item in main_items(items):
+            number += 1
+            row = entry(item, number)
+            alt = alternatives.get(item.id)
+            row["alternative"] = entry(alt, number) if alt else None
+            questions.append(row)
+        sections.append({"title": section.title, "instructions": section.instructions, "attempt_count": section.attempt_count,
+                         "questions": questions})
     return {
         "title": paper.title, "set_label": paper.set_label, "instructions": paper.instructions,
         "examination": paper.examination.name, "subject": paper.subject.name, "level": paper.subject.level.name,
@@ -421,7 +484,12 @@ def holders_of(codename, exclude=None):
     """Users of this school whose roles grant ``codename`` (the owner always does)."""
     from roles.models import UserRole
 
-    ids = set(UserRole.objects.filter(Q(role__slug="owner") | Q(role__permissions__codename=codename)).values_list("user_id", flat=True))
+    ids = set(
+        UserRole.objects.filter(
+            Q(role__slug="owner") | Q(role__permissions__codename=codename),
+            is_active=True,
+        ).values_list("user_id", flat=True)
+    )
     ids.discard(exclude)
     return ids
 
@@ -464,5 +532,26 @@ def content_for(paper):
 
 
 def paper_marks(paper):
-    return paper.items.aggregate(total=Sum("marks"))["total"] or Decimal("0")
+    return scored_marks(paper)
+
+
+ANSWER_KEYS = ("correct", "answer", "explanation", "marking_scheme")
+
+
+def without_answers(content):
+    """The printable paper: every answer, correct option and marking note removed, at every level."""
+    def strip(question):
+        if not question:
+            return
+        for key in ANSWER_KEYS:
+            question.pop(key, None)
+        for part in question.get("parts") or []:
+            for key in ANSWER_KEYS:
+                part.pop(key, None)
+        strip(question.get("alternative"))
+
+    for section in content["sections"]:
+        for question in section["questions"]:
+            strip(question)
+    return content
 

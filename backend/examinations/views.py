@@ -109,6 +109,22 @@ class ExaminationViewSet(viewsets.ModelViewSet):
         from .approval import release_empty_drafts
 
         with transaction.atomic():
+            # The examination first (the lock order's head): preparing a script batch takes it too, so a batch made
+            # while this delete waits is seen below, and one made later finds the examination gone.
+            from rest_framework.exceptions import ValidationError
+
+            from .models import Examination, PaperEvaluation, ScriptBatch
+
+            if not list(Examination.objects.select_for_update().filter(pk=exam_id).values_list("pk", flat=True)):
+                raise ValidationError({"non_field_errors": ["This examination was already deleted."]})
+            if ScriptBatch.objects.filter(examination_id=exam_id).exists():
+                raise ValidationError({"non_field_errors": [
+                    "Answer scripts of this examination have been handed over, so it cannot be deleted. "
+                    "Custody records are kept."]})
+            if PaperEvaluation.objects.filter(examination_id=exam_id).exists():
+                raise ValidationError({"non_field_errors": [
+                    "Evaluators are assigned to papers of this examination, so it cannot be deleted. "
+                    "Custody records are kept."]})
             # Empty papers' untouched approval drafts must not block deleting a draft examination.
             release_empty_drafts(list(instance.schedules.select_for_update()), request=self.request)
             _delete_or_refuse(instance, "examination")
@@ -207,7 +223,14 @@ class ExaminationViewSet(viewsets.ModelViewSet):
             raise ValidationError({"non_field_errors": ["The results could not be published. Nothing was changed; try again."]})
 
         examination.refresh_from_db()
-        return Response(ExaminationSerializer(examination).data)
+        data = ExaminationSerializer(examination).data
+        # BD10: scripts still on their way, or discrepancies still open, are reported - never a reason to refuse.
+        from .handover import publication_warnings
+
+        warnings = publication_warnings(examination)
+        if warnings:
+            data = {**data, "script_handover": warnings}
+        return Response(data)
 
     @action(detail=True, methods=["get"], url_path="marks-completeness")
     def marks_completeness(self, request, pk=None):
@@ -222,7 +245,13 @@ class ExaminationViewSet(viewsets.ModelViewSet):
 
         examination = self.get_object()
         if HasPermission("publish_results").has_permission(request, self):
-            return Response(completeness(examination))
+            report = completeness(examination)
+            from .handover import publication_warnings
+
+            warnings = publication_warnings(examination)  # BD10: shown before publishing, never a blocker
+            if warnings:
+                report = {**report, "script_handover": warnings}
+            return Response(report)
         visible = schedules_visible_to(request, ExamSchedule.objects.filter(examination=examination))
         if visible is None:
             return Response(completeness(examination))
@@ -242,12 +271,16 @@ def schedules_visible_to(request, qs):
     from academics.models import SubjectAssignment
 
     pairs = set(SubjectAssignment.objects.filter(instructor=instructor).values_list("section_id", "subject_id"))
-    if not pairs:
+    # BD-C3-1: and the papers whose scripts they hold as evaluator.
+    from .evaluation import evaluator_schedule_ids
+
+    evaluating = evaluator_schedule_ids(request.user.id)
+    if not pairs and not evaluating:
         return qs.none()
     # Exact (section, subject) pairs: teaching Maths in A and Science in B must not show Science in A.
     from django.db.models import Q
 
-    match = Q()
+    match = Q(pk__in=evaluating)
     for section_id, subject_id in pairs:
         match |= Q(section_id=section_id, subject_id=subject_id)
     return qs.filter(match)
@@ -336,6 +369,9 @@ class ExaminationSettingsView(APIView):
             "recheck_fee": str(row.recheck_fee),
             "require_marks_approval": row.require_marks_approval,
             "reapproval_after_adjustment": row.reapproval_after_adjustment,
+            "min_paper_gap_enabled": row.min_paper_gap_enabled,
+            "min_paper_gap_minutes": row.min_paper_gap_minutes,
+            "script_handover_enabled": row.script_handover_enabled,
             "is_default": row._state.adding,
         }
 
@@ -364,11 +400,17 @@ class ExaminationSettingsView(APIView):
             if isinstance(data["recheck_fee"], bool) or not fee.is_finite() or fee < 0 or fee > Decimal("100000"):
                 raise ValidationError({"recheck_fee": ["The fee must be between 0 and 100000."]})
             data["recheck_fee"] = fee
+        low, high = ExaminationSettings.MIN_PAPER_GAP_RANGE
+        if "min_paper_gap_minutes" in data:
+            minutes = data["min_paper_gap_minutes"]
+            if isinstance(minutes, bool) or not isinstance(minutes, int) or not low <= minutes <= high:
+                raise ValidationError({"min_paper_gap_minutes": [
+                    f"The gap between papers must be a whole number of minutes from {low} to {high}."]})
 
         def valid(key, value):
             if key == "report_card_style":
                 return isinstance(value, str) and value in styles
-            if key == "recheck_fee":
+            if key in ("recheck_fee", "min_paper_gap_minutes"):
                 return True
             return isinstance(value, bool)
 
@@ -388,12 +430,52 @@ class ExaminationSettingsView(APIView):
                 if not reason:
                     return Response({"error": "Say why marks approval is being turned off.", "code": "reason_required"},
                                     status=status.HTTP_400_BAD_REQUEST)
+            gap_before = (row.min_paper_gap_enabled, row.min_paper_gap_minutes)
+            handover_before = row.script_handover_enabled
+            if handover_before and data.get("script_handover_enabled") is False:
+                # Under this row's lock, which every handover write holds (shared) for its whole transaction: no
+                # batch can be sent between this count and the switch going off.
+                from .handover import open_transfer_count
+
+                in_transit = open_transfer_count()
+                if in_transit:
+                    raise ValidationError({"script_handover_enabled": [
+                        f"{in_transit} answer-script batch(es) are on their way to the Exam Cell. Receive, refuse or "
+                        "cancel them before switching script handover off."]})
+                from .evaluation import open_issue_count
+
+                issued = open_issue_count()
+                if issued:
+                    raise ValidationError({"script_handover_enabled": [
+                        f"{issued} paper(s) have scripts issued to an evaluator who has not acknowledged them yet. "
+                        "Have them acknowledged, or cancel the issue, before switching script handover off."]})
+                from .evaluation import open_return_count
+
+                returning = open_return_count()
+                if returning:
+                    raise ValidationError({"script_handover_enabled": [
+                        f"{returning} return(s) of answer scripts from an evaluator are waiting for the Exam Cell. "
+                        "Receive or cancel them before switching script handover off."]})
             changes = {}
             for field, value in data.items():
                 changes[field] = [str(getattr(row, field)), str(value)]
                 setattr(row, field, value)
             row.updated_by_user_id = request.user.id
             row.save()
+            gap_after = (row.min_paper_gap_enabled, row.min_paper_gap_minutes)
+            if gap_after != gap_before:
+                # Required record, same transaction: if it cannot be written, the setting does not change (503).
+                from .booking import audit_required
+
+                audit_required(request, "exam_paper_gap_setting_changed", "ExaminationSettings", row.id, {
+                    "enabled": [gap_before[0], gap_after[0]], "minutes": [gap_before[1], gap_after[1]],
+                })
+            if row.script_handover_enabled != handover_before:
+                from .booking import audit_required
+
+                audit_required(request, "exam_script_handover_setting_changed", "ExaminationSettings", row.id, {
+                    "enabled": [handover_before, row.script_handover_enabled],
+                })
             if turning_on:
                 # Existing papers start as drafts built from their current marks; nothing is submitted for anyone.
                 from .approval import initialize_examinations
@@ -408,7 +490,13 @@ class ExaminationSettingsView(APIView):
                 })
         log_action(request, action="examination_settings_changed", model_name="ExaminationSettings", object_id=row.id,
                    changes=changes)
-        return Response(self._payload(row))
+        payload = self._payload(row)
+        if row.min_paper_gap_enabled and gap_after != gap_before:
+            # Turned on or changed: existing papers already closer than the gap are reported, never changed or blocked.
+            from .services import paper_gap_violations
+
+            payload["paper_gap_warnings"] = paper_gap_violations(row.min_paper_gap_minutes)
+        return Response(payload)
 
 
 class ExamScheduleViewSet(viewsets.ModelViewSet):
@@ -447,6 +535,9 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
         return qs if scoped is None else scoped
 
     def create(self, request, *args, **kwargs):
+        from .booking import audit_required
+        from .services import lock_and_recheck_schedule, refresh_schedule_sittings
+
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -462,11 +553,16 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
-        schedule = serializer.save()
-        log_action(
-            request, action="exam_schedule_created", model_name="ExamSchedule", object_id=schedule.id,
-            changes={"examination": str(schedule.examination_id), "section": str(schedule.section_id), "subject": str(schedule.subject_id)},
-        )
+        # Lock the section and room, re-check the booking under the lock, save and audit: one transaction.
+        with transaction.atomic():
+            keys = lock_and_recheck_schedule(serializer)
+            schedule = serializer.save()
+            sittings = refresh_schedule_sittings(keys)
+            audit_required(
+                request, action="exam_schedule_created", model_name="ExamSchedule", object_id=schedule.id,
+                changes={"examination": str(schedule.examination_id), "section": str(schedule.section_id),
+                         "subject": str(schedule.subject_id), "sittings": sittings},
+            )
         return Response(ExamScheduleSerializer(schedule).data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -491,43 +587,61 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
                     {"error": "You are not assigned to teach this subject for this section."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
-        schedule = serializer.save()
-        log_action(
-            request, action="exam_schedule_updated", model_name="ExamSchedule", object_id=schedule.id,
-            changes={"examination": str(schedule.examination_id)},
-        )
+        from .booking import audit_required
+        from .services import lock_and_recheck_schedule, refresh_schedule_sittings
+
+        with transaction.atomic():
+            keys = lock_and_recheck_schedule(serializer)
+            schedule = serializer.save()
+            sittings = refresh_schedule_sittings(keys)
+            audit_required(
+                request, action="exam_schedule_updated", model_name="ExamSchedule", object_id=schedule.id,
+                changes={"examination": str(schedule.examination_id), "sittings": sittings},
+            )
         return Response(ExamScheduleSerializer(schedule).data)
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
         if not user_can_access_schedule(request, instance):
             return Response({"error": "You are not authorized to modify this schedule."}, status=status.HTTP_403_FORBIDDEN)
+        published = Response(
+            {"error": "Cannot delete a schedule for a published examination."}, status=status.HTTP_400_BAD_REQUEST
+        )
         if instance.examination.is_published:
-            return Response(
-                {"error": "Cannot delete a schedule for a published examination."}, status=status.HTTP_400_BAD_REQUEST
-            )
+            return published
 
         schedule_id, examination_id = instance.id, instance.examination_id
         from .approval import release_empty_drafts
+        from .booking import audit_required, lock_examinations
+        from .models import ExamSeat, Examination
+        from .services import lock_for_schedule_delete, refresh_schedule_sittings
 
+        # One transaction: examination lock (re-checks publication), sitting lock before the paper row, the delete,
+        # the sitting refresh and the required audit record. If any of them fails, nothing is deleted.
         with transaction.atomic():
+            lock_examinations([examination_id], refuse_published=False)
+            if Examination.objects.filter(pk=examination_id, is_published=True).exists():
+                transaction.set_rollback(True)
+                return published
+            keys = lock_for_schedule_delete(instance)
+            seats = ExamSeat.objects.filter(schedule_id=schedule_id).count()
             release_empty_drafts([instance], request=request)
             refused = _delete_or_refuse(instance, "paper", as_response=True)
             if refused:
                 transaction.set_rollback(True)  # keep the draft if the paper itself stays
-        if refused:
-            return refused
-        log_action(
-            request, action="exam_schedule_deleted", model_name="ExamSchedule", object_id=schedule_id,
-            changes={"examination": str(examination_id)},
-        )
+                return refused
+            sittings = refresh_schedule_sittings(keys)
+            audit_required(
+                request, action="exam_schedule_deleted", model_name="ExamSchedule", object_id=schedule_id,
+                changes={"examination": str(examination_id), "seats_removed": seats, "sittings": sittings},
+            )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["get", "post"])
     def marks(self, request, pk=None):
         schedule = get_object_or_404(ExamSchedule.objects.select_related("examination"), pk=pk)
 
-        if not user_can_access_schedule(request, schedule):
+        if not user_can_access_schedule(request, schedule, marks_entry=True):
             return Response({"error": "You are not authorized to enter marks for this schedule."}, status=status.HTTP_403_FORBIDDEN)
 
         if request.method == "GET":
@@ -535,9 +649,21 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
             from .serializers import ExamMarkSerializer
 
             rows = ExamMark.objects.filter(exam_schedule=schedule).select_related("student__profile")
+            from .evaluation import for_schedule
+
+            from attendance.services import get_section_roster
+
             return Response({
                 "is_published": schedule.examination.is_published,
                 "marks": ExamMarkSerializer(rows, many=True).data,
+                # C3: the paper's students, so an evaluator who does not teach the section can enter its marks.
+                "students": [
+                    {"student": str(s.pk), "full_name": f"{s.profile.first_name} {s.profile.last_name}",
+                     "enrollment_id": s.enrollment_id}
+                    for s in get_section_roster(schedule.section_id).order_by("profile__first_name")
+                ],
+                # BD-C2-4: who evaluates this paper's scripts, for information; marks entry is not restricted by it.
+                "evaluator": for_schedule(schedule.pk),
             })
 
         blocked = _marks_blocked(request, schedule)
@@ -568,7 +694,7 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
         from .models import ExamMarkChange
 
         schedule = get_object_or_404(ExamSchedule.objects.select_related("examination"), pk=pk)
-        if not user_can_access_schedule(request, schedule):
+        if not user_can_access_schedule(request, schedule, marks_entry=True):
             return Response({"error": "You are not authorized to enter marks for this schedule."}, status=status.HTTP_403_FORBIDDEN)
         blocked = _marks_blocked(request, schedule)
         if blocked:
@@ -658,7 +784,7 @@ class ExamScheduleViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get", "post"], url_path="component-marks")
     def component_marks(self, request, pk=None):
         schedule = get_object_or_404(ExamSchedule.objects.select_related("examination"), pk=pk)
-        if not user_can_access_schedule(request, schedule):
+        if not user_can_access_schedule(request, schedule, marks_entry=True):
             return Response({"error": "You are not authorized to enter marks for this schedule."}, status=status.HTTP_403_FORBIDDEN)
 
         if request.method == "GET":

@@ -33,7 +33,25 @@ export interface ExaminationSettings {
     /** Marks go teacher -> HOD -> examination controller before publication. Off by default. */
     require_marks_approval: boolean;
     reapproval_after_adjustment: "controller";
+    /** Papers of one section on one day must be at least min_paper_gap_minutes apart. Off by default. */
+    min_paper_gap_enabled: boolean;
+    /** 5 to 240; kept while the rule is off. */
+    min_paper_gap_minutes: number;
+    /** Invigilators hand each room's answer scripts to the Exam Cell with a custody record. Off by default. */
+    script_handover_enabled: boolean;
     is_default: boolean;
+    /** Only in a save response that turned the gap rule on or changed it: existing papers already too close. */
+    paper_gap_warnings?: PaperGapWarnings;
+}
+
+export interface PaperGapWarnings {
+    count: number;
+    pairs: {
+        section: string;
+        date: string;
+        earlier: { id: string; examination: string; subject: string; end_time: string };
+        later: { id: string; examination: string; subject: string; start_time: string };
+    }[];
 }
 
 export interface ExamSchedule {
@@ -354,6 +372,10 @@ export interface SavedMark {
 export interface ScheduleMarks {
     is_published: boolean;
     marks: SavedMark[];
+    /** Who evaluates this paper's answer scripts (C2), for information only; null when nobody is assigned. */
+    evaluator?: { evaluator: string; state: string; scripts_with_evaluator?: number; return_waiting?: boolean } | null;
+    /** C3: the paper's current students (the section roster). */
+    students?: { student: string; full_name: string; enrollment_id: string }[];
 }
 
 export interface MarkChange {

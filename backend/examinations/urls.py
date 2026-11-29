@@ -4,6 +4,8 @@ from rest_framework.routers import DefaultRouter
 from .approval_views import (
     ApprovalProgressView, ExamResponsibilityViewSet, SubmissionActionView, SubmissionQueueView, SubmissionView,
 )
+from .evaluation_views import EvaluationStatusView, PaperEvaluationViewSet, ShortfallViewSet
+from .handover_views import HandoverStatusView, HandoverSummaryView, ScriptBatchViewSet, ScriptTransferViewSet
 
 from .allocation_views import (
     AdmitCardsView,
@@ -59,6 +61,10 @@ router.register(r"exam-sittings", ExamSittingViewSet, basename="exam-sitting")
 router.register(r"exam-invigilations", ExamInvigilationViewSet, basename="exam-invigilation")
 router.register(r"malpractice", MalpracticeViewSet, basename="exam-malpractice")
 router.register(r"responsibilities", ExamResponsibilityViewSet, basename="exam-responsibility")
+router.register(r"exam-script-batches", ScriptBatchViewSet, basename="exam-script-batch")
+router.register(r"exam-script-transfers", ScriptTransferViewSet, basename="exam-script-transfer")
+router.register(r"exam-evaluations", PaperEvaluationViewSet, basename="exam-evaluation")
+router.register(r"script-shortfalls", ShortfallViewSet, basename="script-shortfall")
 
 urlpatterns = [
     # Marks approval (examinations.approval). Listed before the router so these paths win.
@@ -90,6 +96,9 @@ urlpatterns = [
     path("hall-attendance/", HallAttendanceView.as_view(), name="exam-hall-attendance"),
     path("room-report/", RoomReportView.as_view(), name="exam-room-report"),
     path("room-reports/", RoomReportsOverviewView.as_view(), name="exam-room-reports"),
+    path("exam-script-handover/summary/", HandoverSummaryView.as_view(), name="exam-script-handover-summary"),
+    path("exam-script-handover/status/", HandoverStatusView.as_view(), name="exam-script-handover-status"),
+    path("exam-evaluations-status/", EvaluationStatusView.as_view(), name="exam-evaluations-status"),
     path("moderation/<uuid:schedule_id>/preview/", ModerationPreviewView.as_view(), name="exam-moderation-preview"),
     path("moderation/<uuid:schedule_id>/apply/", ModerationApplyView.as_view(), name="exam-moderation-apply"),
     path("analytics/", AnalyticsView.as_view(), name="exam-analytics"),

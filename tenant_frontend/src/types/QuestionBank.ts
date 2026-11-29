@@ -30,6 +30,15 @@ export interface QuestionOption {
     is_correct: boolean;
 }
 
+/** One part (i), (ii)... of a case-based question: a short written answer, or a single-answer MCQ. */
+export interface QuestionPart {
+    body: string;
+    marks: string;
+    options: QuestionOption[];
+    answer: string;
+    marking_scheme: string;
+}
+
 export interface Topic {
     id: string;
     chapter: string;
@@ -86,6 +95,8 @@ export interface Question {
     explanation: string;
     marking_scheme: string;
     learning_outcome: string;
+    parts: QuestionPart[];
+    parts_to_attempt: number | null;
     status: QuestionStatus;
     version: number;
     author_name: string;
@@ -110,6 +121,8 @@ export interface QuestionInput {
     explanation: string;
     marking_scheme: string;
     learning_outcome: string;
+    parts: QuestionPart[];
+    parts_to_attempt: number | null;
 }
 
 export interface QuestionHistory {
@@ -153,6 +166,9 @@ export interface PaperItem {
     difficulty: Difficulty;
     chapter_name: string;
     question_status: QuestionStatus;
+    /** Set on an "OR" choice: the paper item it is the alternative to. */
+    alternative_of: string | null;
+    part_count: number;
 }
 
 export interface PaperSection {
@@ -161,6 +177,8 @@ export interface PaperSection {
     order: number;
     title: string;
     instructions: string;
+    /** "Answer any N of these"; null means answer all. */
+    attempt_count: number | null;
     rules: BlueprintRule[];
     items: PaperItem[];
 }
@@ -216,6 +234,19 @@ export interface PrintedQuestion {
     explanation?: string;
     marking_scheme?: string;
     chapter: string;
+    /** Absent on papers frozen before parts and "OR" questions existed. */
+    parts?: PrintedPart[];
+    parts_to_attempt?: number | null;
+    alternative?: PrintedQuestion | null;
+}
+
+export interface PrintedPart {
+    body: string;
+    marks: string;
+    options: string[];
+    correct?: number[];
+    answer?: string;
+    marking_scheme?: string;
 }
 
 export interface PrintablePaper {
@@ -229,7 +260,7 @@ export interface PrintablePaper {
     duration_minutes: number;
     status: PaperStatus;
     is_frozen: boolean;
-    sections: { title: string; instructions: string; questions: PrintedQuestion[] }[];
+    sections: { title: string; instructions: string; attempt_count?: number | null; questions: PrintedQuestion[] }[];
 }
 
 export interface PaperAccessEntry {

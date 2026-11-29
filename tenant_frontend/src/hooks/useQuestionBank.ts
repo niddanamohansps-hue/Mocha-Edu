@@ -73,6 +73,25 @@ export const useQuestions = (filters: QuestionFilters) =>
         ...filters, mine: filters.mine ? "true" : "", to_review: filters.to_review ? "true" : "",
     });
 
+/** How many questions are in each status, for the same search and filters (one small request per status). */
+export const useQuestionCounts = (filters: Omit<QuestionFilters, "page" | "status">, statuses: QuestionStatus[], enabled = true) => {
+    const { data: user } = useMe();
+    const params = stripEmpty({ ...filters, mine: filters.mine ? "true" : "", to_review: filters.to_review ? "true" : "", page_size: 1 });
+    return useQuery({
+        queryKey: [KEY, "questions", "counts", user?.id, params, statuses],
+        enabled: !!user && enabled,
+        queryFn: async () => {
+            const entries = await Promise.all(
+                ["", ...statuses].map(async (status) => {
+                    const res = await axiosInstance.get("/question-bank/questions/", { params: { ...params, ...(status ? { status } : {}) } });
+                    return [status || "all", (res.data as PaginatedResponse<Question>).count] as const;
+                })
+            );
+            return Object.fromEntries(entries) as Record<string, number>;
+        },
+    });
+};
+
 export const useQuestion = (id: string) => useScopedQuery<Question>(["question", id], `/question-bank/questions/${id}/`, {}, !!id);
 
 export const useQuestionHistory = (id: string) =>
@@ -148,7 +167,7 @@ export const usePapers = (filters: { page: number; search: string; status: Paper
 
 export const usePaper = (id: string) => useScopedQuery<QuestionPaper>(["paper", id], `/question-bank/papers/${id}/`, {}, !!id);
 
-export const usePaperCandidates = (id: string, filters: { search: string; question_type: string; difficulty: string; chapter: string; unused?: string }) =>
+export const usePaperCandidates = (id: string, filters: { search: string; question_type: string; difficulty: string; chapter: string; unused?: string; marks?: string }) =>
     useScopedQuery<PaginatedResponse<Question>>(["paper-candidates", id], `/question-bank/papers/${id}/candidates/`, { ...filters, page_size: 50 }, !!id);
 
 export const usePrintablePaper = (id: string, withAnswers: boolean) =>
@@ -195,7 +214,7 @@ export const useRemovePaperQuestion = () =>
 
 export const useSaveSection = () =>
     useMutate(
-        async ({ id, input }: { id?: string; input: { paper?: string; order?: number; title?: string; instructions?: string } }) =>
+        async ({ id, input }: { id?: string; input: { paper?: string; order?: number; title?: string; instructions?: string; attempt_count?: number | null } }) =>
             (id ? await axiosInstance.patch(`/question-bank/paper-sections/${id}/`, input) : await axiosInstance.post("/question-bank/paper-sections/", input)).data as PaperSection,
         "Section saved",
         "Could not save the section"

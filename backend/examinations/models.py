@@ -458,8 +458,9 @@ class ExaminationSettings(models.Model):
 
     EDITABLE_FIELDS = (
         "require_separate_publisher", "show_rank_to_families", "report_card_style", "recheck_fee",
-        "require_marks_approval",
+        "require_marks_approval", "min_paper_gap_enabled", "min_paper_gap_minutes", "script_handover_enabled",
     )
+    MIN_PAPER_GAP_RANGE = (5, 240)
     REAPPROVAL_POLICIES = (("controller", "Controller approves again"),)
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -480,12 +481,27 @@ class ExaminationSettings(models.Model):
     require_marks_approval = models.BooleanField(default=False)
     # What an authorized adjustment (grace, moderation, recheck) to an approved, unpublished paper requires.
     reapproval_after_adjustment = models.CharField(max_length=12, choices=REAPPROVAL_POLICIES, default="controller")
+    # When on, two papers of the same section on the same day must be at least min_paper_gap_minutes apart, from the
+    # end of the earlier paper to the start of the later one (exactly the gap is allowed). Off by default. The minutes
+    # are kept while the rule is off, so turning it back on restores the school's chosen gap.
+    min_paper_gap_enabled = models.BooleanField(default=False)
+    min_paper_gap_minutes = models.PositiveSmallIntegerField(default=30)
+    # When on, invigilators hand each room's answer scripts to the Exam Cell through examinations.handover, with a
+    # custody record. Off by default. Switching it off never removes custody records; it is refused while any batch
+    # is in transit, so nothing is left half-handed-over.
+    script_handover_enabled = models.BooleanField(default=False)
     updated_by_user_id = models.UUIDField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         verbose_name_plural = "Examination settings"
-        constraints = [models.CheckConstraint(condition=models.Q(singleton=True), name="exam_settings_singleton_true")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(singleton=True), name="exam_settings_singleton_true"),
+            models.CheckConstraint(
+                condition=models.Q(min_paper_gap_minutes__gte=5, min_paper_gap_minutes__lte=240),
+                name="exam_settings_paper_gap_range",
+            ),
+        ]
 
     @classmethod
     def load(cls):
@@ -622,12 +638,19 @@ class ExamSeat(models.Model):
     schedule = models.ForeignKey(ExamSchedule, on_delete=models.CASCADE, related_name="seats")
     seat_number = models.PositiveIntegerField()
 
-    # Who sat the paper, as the invigilator recorded it in the hall. Blank until marked.
+    # Who sat the paper, as the invigilator recorded it in the hall. Blank until marked. A late student sat the paper:
+    # they count as present for marks and as an expected script, and carry the time they arrived.
     class HallStatus(models.TextChoices):
         PRESENT = "present", "Present"
         ABSENT = "absent", "Absent"
+        LATE = "late", "Late"
+
+    # The statuses that mean the student sat the paper. Count attendance with this, never with "present" alone.
+    ATTENDED = ("present", "late")
 
     hall_status = models.CharField(max_length=10, choices=HallStatus.choices, blank=True, default="")
+    # When a late student arrived: a time of day in the school's timezone. Set only for late, empty otherwise.
+    hall_arrival_time = models.TimeField(null=True, blank=True)
     hall_marked_by_user_id = models.UUIDField(null=True, blank=True)
     hall_marked_at = models.DateTimeField(null=True, blank=True)
 
@@ -636,6 +659,12 @@ class ExamSeat(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["sitting", "student"], name="uniq_exam_seat_student"),
             models.UniqueConstraint(fields=["sitting", "room", "seat_number"], name="uniq_exam_seat_position"),
+            # An arrival time exactly when the student is late.
+            models.CheckConstraint(
+                condition=(models.Q(hall_status="late") & models.Q(hall_arrival_time__isnull=False))
+                | (~models.Q(hall_status="late") & models.Q(hall_arrival_time__isnull=True)),
+                name="exam_seat_arrival_time_only_when_late",
+            ),
         ]
 
 
@@ -903,3 +932,594 @@ class MarksSubmissionEvent(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Approval history is append-only.")
+
+
+# --- Answer-script handover (examinations.handover) ----------------------------------------------------------
+# A room's scripts travel as one batch from the invigilator to the Exam Cell. Every move is a ScriptTransfer, every
+# action an append-only ScriptHandoverEvent, and every shortfall a ScriptDiscrepancy. Nothing here is ever deleted:
+# the examination, sitting, room, papers and the batch itself are all held with PROTECT.
+#
+# Counts on a paper line (the rules are in handover.py):
+#   expected = seats for that paper in the room at the sitting, minus students the hall marked absent
+#   declared = ordinary + damaged + malpractice (one physical script is in exactly one of the three)
+#   received = the same three classes, as counted by the Exam Cell
+
+
+class ScriptBatch(models.Model):
+    class Kind(models.TextChoices):
+        ROOM = "room", "Room batch"  # C1. Paper-wise batches (C2) will be another kind of the same model.
+
+    class State(models.TextChoices):
+        PREPARED = "prepared", "Prepared"
+        SENT = "sent", "Sent to the Exam Cell"
+        REFUSED = "refused", "Refused by the Exam Cell"
+        RECEIVED = "received", "Received"
+        PARTIALLY_RECEIVED = "partially_received", "Partially received"
+
+    class Holder(models.TextChoices):
+        INVIGILATOR = "invigilator", "Invigilator"
+        EXAM_CELL = "exam_cell", "Exam Cell"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.ROOM)
+    examination = models.ForeignKey(Examination, on_delete=models.PROTECT, related_name="script_batches")
+    sitting = models.ForeignKey(ExamSitting, on_delete=models.PROTECT, null=True, blank=True, related_name="script_batches")
+    room = models.ForeignKey("timetable.Room", on_delete=models.PROTECT, null=True, blank=True, related_name="script_batches")
+    state = models.CharField(max_length=20, choices=State.choices, default=State.PREPARED, db_index=True)
+    # Who physically has the scripts now. The Exam Cell holds them only once a receiver has acknowledged them.
+    holder_kind = models.CharField(max_length=12, choices=Holder.choices, default=Holder.INVIGILATOR)
+    holder_user_id = models.UUIDField(null=True, blank=True)
+    holder_name = models.CharField(max_length=150, blank=True)
+    # Goes up on every change; a request naming an older version is refused (409), so no update is lost.
+    version = models.PositiveIntegerField(default=1)
+    # Why fewer scripts are declared than expected (required when they are).
+    shortfall_note = models.CharField(max_length=500, blank=True)
+    created_by_user_id = models.UUIDField(null=True, blank=True)
+    created_by_name = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [
+            # BD1: one batch per room per sitting.
+            models.UniqueConstraint(fields=["sitting", "room"], condition=models.Q(kind="room"), name="uniq_script_batch_room"),
+            models.CheckConstraint(
+                condition=~models.Q(kind="room") | models.Q(sitting__isnull=False, room__isnull=False),
+                name="script_batch_room_has_sitting_and_room",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(state__in=["prepared", "sent", "refused", "received", "partially_received"]),
+                name="script_batch_state_valid",
+            ),
+            models.CheckConstraint(condition=models.Q(version__gte=1), name="script_batch_version_positive"),
+        ]
+        indexes = [models.Index(fields=["examination", "state"], name="script_batch_exam_state_idx")]
+
+
+class ScriptBatchLine(models.Model):
+    """One paper's scripts inside a batch. The received counts stay empty until the Exam Cell counts them."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    batch = models.ForeignKey(ScriptBatch, on_delete=models.PROTECT, related_name="lines")
+    schedule = models.ForeignKey(ExamSchedule, on_delete=models.PROTECT, related_name="script_lines")
+    expected_count = models.PositiveIntegerField()
+    declared_ordinary = models.PositiveIntegerField()
+    declared_damaged = models.PositiveIntegerField()
+    declared_malpractice = models.PositiveIntegerField()
+    received_ordinary = models.PositiveIntegerField(null=True, blank=True)
+    received_damaged = models.PositiveIntegerField(null=True, blank=True)
+    received_malpractice = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["schedule__subject__name", "schedule__section__name"]
+        constraints = [
+            models.UniqueConstraint(fields=["batch", "schedule"], name="uniq_script_line_paper"),
+            # All three received counts are recorded together, or none is.
+            models.CheckConstraint(
+                condition=models.Q(received_ordinary__isnull=True, received_damaged__isnull=True, received_malpractice__isnull=True)
+                | models.Q(received_ordinary__isnull=False, received_damaged__isnull=False, received_malpractice__isnull=False),
+                name="script_line_received_together",
+            ),
+            # Received never exceeds declared, class by class (C1 has no extra-script or reclassification flow).
+            models.CheckConstraint(
+                condition=models.Q(received_ordinary__isnull=True)
+                | models.Q(received_ordinary__lte=models.F("declared_ordinary"), received_damaged__lte=models.F("declared_damaged"),
+                           received_malpractice__lte=models.F("declared_malpractice")),
+                name="script_line_received_within_declared",
+            ),
+        ]
+
+    @property
+    def declared_total(self):
+        return self.declared_ordinary + self.declared_damaged + self.declared_malpractice
+
+
+class ScriptTransfer(models.Model):
+    """One move of a batch from its holder to another. A closed transfer is kept exactly as it was closed."""
+
+    class State(models.TextChoices):
+        SENT = "sent", "In transit"
+        RECEIVED = "received", "Received"
+        PARTIALLY_RECEIVED = "partially_received", "Partially received"
+        REFUSED = "refused", "Refused"
+        CANCELLED = "cancelled", "Cancelled by the sender"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    batch = models.ForeignKey(ScriptBatch, on_delete=models.PROTECT, related_name="transfers")
+    # A transfer sent again after a refusal or a cancellation points at the one it follows.
+    previous = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    from_kind = models.CharField(max_length=12, choices=ScriptBatch.Holder.choices, default=ScriptBatch.Holder.INVIGILATOR)
+    to_kind = models.CharField(max_length=12, choices=ScriptBatch.Holder.choices, default=ScriptBatch.Holder.EXAM_CELL)
+    state = models.CharField(max_length=20, choices=State.choices, default=State.SENT, db_index=True)
+    batch_version = models.PositiveIntegerField()  # the batch version this transfer was sent at
+    request_key = models.CharField(max_length=64)
+    sent_by_user_id = models.UUIDField()
+    sent_by_name = models.CharField(max_length=150, blank=True)
+    sent_at = models.DateTimeField()
+    declared = models.JSONField(default=list)  # [{schedule, ordinary, damaged, malpractice}] as sent
+    received = models.JSONField(null=True, blank=True)  # the same shape, as counted on receipt
+    received_by_user_id = models.UUIDField(null=True, blank=True)
+    received_by_name = models.CharField(max_length=150, blank=True)
+    received_at = models.DateTimeField(null=True, blank=True)
+    receipt_note = models.CharField(max_length=500, blank=True)
+    refusal_reason = models.CharField(max_length=500, blank=True)
+    cancellation_reason = models.CharField(max_length=500, blank=True)
+    closed_by_user_id = models.UUIDField(null=True, blank=True)
+    closed_by_name = models.CharField(max_length=150, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["sent_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["batch"], condition=models.Q(state="sent"), name="uniq_script_transfer_open"),
+            models.UniqueConstraint(fields=["batch", "request_key"], name="uniq_script_transfer_request"),
+            # BD4: the receiver is never the sender.
+            models.CheckConstraint(
+                condition=models.Q(received_by_user_id__isnull=True) | ~models.Q(received_by_user_id=models.F("sent_by_user_id")),
+                name="script_transfer_receiver_not_sender",
+            ),
+        ]
+
+
+class AppendOnlyQuerySet(models.QuerySet):
+    """Bulk update() and delete() refused too, not only save() and delete() on one row."""
+
+    def update(self, **kwargs):
+        raise ValueError("Script handover history is append-only.")
+
+    def delete(self):
+        raise ValueError("Script handover history is append-only.")
+
+
+class ScriptHandoverEvent(models.Model):
+    """Append-only history of a batch. Rows are never updated or deleted."""
+
+    class Action(models.TextChoices):
+        PREPARED = "prepared", "Prepared"
+        UPDATED = "updated", "Counts changed"
+        SENT = "sent", "Sent to the Exam Cell"
+        RECEIVED = "received", "Received"
+        PARTIALLY_RECEIVED = "partially_received", "Partially received"
+        REFUSED = "refused", "Refused"
+        CANCELLED = "cancelled", "Transfer cancelled"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    batch = models.ForeignKey(ScriptBatch, on_delete=models.PROTECT, related_name="events")
+    transfer = models.ForeignKey(ScriptTransfer, on_delete=models.PROTECT, null=True, blank=True, related_name="events")
+    action = models.CharField(max_length=20, choices=Action.choices)
+    from_state = models.CharField(max_length=20, blank=True)
+    to_state = models.CharField(max_length=20)
+    batch_version = models.PositiveIntegerField()  # the version this action produced
+    request_key = models.CharField(max_length=64, blank=True)
+    actor_user_id = models.UUIDField(null=True, blank=True)
+    actor_name = models.CharField(max_length=150, blank=True)
+    note = models.CharField(max_length=500, blank=True)
+    counts_before = models.JSONField(null=True, blank=True)
+    counts_after = models.JSONField(null=True, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = AppendOnlyQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["created_at", "batch_version"]
+        constraints = [
+            # A retried request (same key) is answered from the first one, never recorded twice.
+            models.UniqueConstraint(fields=["batch", "request_key"], condition=~models.Q(request_key=""),
+                                    name="uniq_script_event_request"),
+        ]
+        indexes = [models.Index(fields=["batch", "created_at"], name="script_event_batch_idx"),
+                   models.Index(fields=["request_key"], name="script_event_key_idx")]  # keys are checked school-wide
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Script handover history is append-only.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Script handover history is append-only.")
+
+
+class ScriptDiscrepancy(models.Model):
+    """A shortfall between what should have travelled and what did, for one paper line. Recorded automatically and
+    kept as recorded. Resolving it is a later phase (C3), which must add its own fields, never overwrite these."""
+
+    class Category(models.TextChoices):
+        SHORT_AT_SEND = "short_at_send", "Fewer scripts sent than expected"
+        MISSING_ORDINARY = "missing_ordinary", "Ordinary scripts missing on receipt"
+        MISSING_DAMAGED = "missing_damaged", "Damaged scripts missing on receipt"
+        MISSING_MALPRACTICE = "missing_malpractice", "Malpractice-seized scripts missing on receipt"
+        # C2: the evaluator counted fewer scripts than the Exam Cell issued.
+        EVALUATOR_MISSING_ORDINARY = "evaluator_missing_ordinary", "Ordinary scripts missing at the evaluator"
+        EVALUATOR_MISSING_DAMAGED = "evaluator_missing_damaged", "Damaged scripts missing at the evaluator"
+        EVALUATOR_MISSING_MALPRACTICE = "evaluator_missing_malpractice", "Malpractice-seized scripts missing at the evaluator"
+        # C3: the evaluator returned fewer scripts than they held, or the Exam Cell received fewer than were returned.
+        RETURN_SHORT_ORDINARY = "return_short_ordinary", "Ordinary scripts not returned by the evaluator"
+        RETURN_SHORT_DAMAGED = "return_short_damaged", "Damaged scripts not returned by the evaluator"
+        RETURN_SHORT_MALPRACTICE = "return_short_malpractice", "Malpractice-seized scripts not returned by the evaluator"
+        RETURN_MISSING_ORDINARY = "return_missing_ordinary", "Returned ordinary scripts missing at the Exam Cell"
+        RETURN_MISSING_DAMAGED = "return_missing_damaged", "Returned damaged scripts missing at the Exam Cell"
+        RETURN_MISSING_MALPRACTICE = "return_missing_malpractice", "Returned malpractice-seized scripts missing at the Exam Cell"
+
+    class Resolution(models.TextChoices):
+        FOUND = "found", "Found"
+        CONFIRMED_MISSING = "confirmed_missing", "Confirmed missing"
+        RECORDED_IN_ERROR = "recorded_in_error", "Recorded in error"
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        RESOLVED = "resolved", "Resolved"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    # A room-to-Exam-Cell shortfall (C1) has batch, line and transfer; an Exam-Cell-to-evaluator one (C2) has evaluation
+    # and evaluation_issue; an evaluator-to-Exam-Cell one (C3) has evaluation and evaluation_return.
+    batch = models.ForeignKey(ScriptBatch, on_delete=models.PROTECT, related_name="discrepancies", null=True, blank=True)
+    line = models.ForeignKey(ScriptBatchLine, on_delete=models.PROTECT, related_name="discrepancies", null=True, blank=True)
+    transfer = models.ForeignKey(ScriptTransfer, on_delete=models.PROTECT, related_name="discrepancies", null=True,
+                                 blank=True)
+    evaluation = models.ForeignKey("PaperEvaluation", on_delete=models.PROTECT, related_name="discrepancies", null=True,
+                                   blank=True)
+    # The issue (original or supplementary) the evaluator counted short against. Set together with ``evaluation``.
+    evaluation_issue = models.ForeignKey("EvaluationIssue", on_delete=models.PROTECT, related_name="discrepancies",
+                                         null=True, blank=True)
+    # C3: the return (original or supplementary) the shortfall was found on. Set together with ``evaluation``.
+    evaluation_return = models.ForeignKey("EvaluationReturn", on_delete=models.PROTECT, related_name="discrepancies",
+                                          null=True, blank=True)
+    category = models.CharField(max_length=32, choices=Category.choices)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN, db_index=True)
+    # short_at_send: expected (should_be) against declared total (actual). missing_*: declared against received.
+    should_be = models.PositiveIntegerField()
+    actual = models.PositiveIntegerField()
+    difference = models.PositiveIntegerField()
+    explanation = models.CharField(max_length=500)
+    recorded_by_user_id = models.UUIDField(null=True, blank=True)
+    recorded_by_name = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    # C3 resolution: added beside the record, never changing what was recorded above.
+    resolution = models.CharField(max_length=20, choices=Resolution.choices, blank=True)
+    resolution_note = models.CharField(max_length=500, blank=True)
+    resolved_by_user_id = models.UUIDField(null=True, blank=True)
+    resolved_by_name = models.CharField(max_length=150, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(status="open", resolution="", resolved_at__isnull=True)
+                           | (models.Q(status="resolved", resolved_at__isnull=False)
+                              & ~models.Q(resolution="") & ~models.Q(resolution_note=""))),
+                name="script_discrepancy_resolution_complete",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(actual__lt=models.F("should_be"))
+                & models.Q(difference=models.F("should_be") - models.F("actual")),
+                name="script_discrepancy_is_a_shortfall",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(batch__isnull=False, line__isnull=False, transfer__isnull=False, evaluation__isnull=True,
+                             evaluation_issue__isnull=True, evaluation_return__isnull=True)
+                    | models.Q(batch__isnull=True, line__isnull=True, transfer__isnull=True, evaluation__isnull=False,
+                               evaluation_issue__isnull=False, evaluation_return__isnull=True)
+                    | models.Q(batch__isnull=True, line__isnull=True, transfer__isnull=True, evaluation__isnull=False,
+                               evaluation_issue__isnull=True, evaluation_return__isnull=False)
+                ),
+                name="script_discrepancy_one_source",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            before = type(self).objects.filter(pk=self.pk).values(*DISCREPANCY_FIXED_FIELDS).first()
+            if before and any(before[f] != getattr(self, f) for f in DISCREPANCY_FIXED_FIELDS):
+                raise ValueError("A recorded shortfall cannot be changed; resolve it instead.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Recorded shortfalls are never deleted.")
+
+
+DISCREPANCY_FIXED_FIELDS = (
+    "batch_id", "line_id", "transfer_id", "evaluation_id", "evaluation_issue_id", "evaluation_return_id", "category",
+    "should_be", "actual", "difference", "explanation", "recorded_by_user_id", "recorded_by_name", "created_at",
+)
+
+
+# --- Evaluator assignment and issue (examinations.evaluation, Feature C2) ---------------------------------------
+# One PaperEvaluation per paper: who evaluates its scripts, and the custody step from the Exam Cell to that evaluator.
+#   assigned -> issued -> acknowledged | partially_acknowledged
+#            <- (issue cancelled before acknowledgment)
+# Reassignment is possible only while assigned. Returning scripts after marking is deferred.
+
+
+class PaperEvaluation(models.Model):
+    class State(models.TextChoices):
+        ASSIGNED = "assigned", "Assigned"
+        ISSUED = "issued", "Issued to evaluator"
+        ACKNOWLEDGED = "acknowledged", "Acknowledged by evaluator"
+        PARTIALLY_ACKNOWLEDGED = "partially_acknowledged", "Acknowledged with scripts missing"
+        # C3: the evaluator returned the scripts and the Exam Cell has not received them yet; then received.
+        RETURNED = "returned", "Returned, waiting for the Exam Cell"
+        RECEIVED_BACK = "received_back", "Back with the Exam Cell"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    examination = models.ForeignKey(Examination, on_delete=models.PROTECT, related_name="evaluations")
+    schedule = models.OneToOneField(ExamSchedule, on_delete=models.PROTECT, related_name="evaluation")
+    state = models.CharField(max_length=24, choices=State.choices, default=State.ASSIGNED)
+    version = models.PositiveIntegerField(default=1)
+    evaluator = models.ForeignKey("staff.StaffMember", on_delete=models.PROTECT, related_name="paper_evaluations")
+    evaluator_user_id = models.UUIDField(null=True, blank=True)
+    evaluator_name = models.CharField(max_length=150)
+    # Conflict warnings found when the evaluator was assigned (BD-C2-3: warnings only), as shown to the assigner.
+    assignment_warnings = models.JSONField(default=list, blank=True)
+    assigned_by_user_id = models.UUIDField(null=True, blank=True)
+    assigned_by_name = models.CharField(max_length=150, blank=True)
+    assigned_at = models.DateTimeField()
+    # What the Exam Cell held and issued, {ordinary, damaged, malpractice}, and the warnings acknowledged at issue.
+    issued = models.JSONField(null=True, blank=True)
+    issue_warnings = models.JSONField(default=list, blank=True)
+    issued_by_user_id = models.UUIDField(null=True, blank=True)
+    issued_by_name = models.CharField(max_length=150, blank=True)
+    issued_at = models.DateTimeField(null=True, blank=True)
+    acknowledged = models.JSONField(null=True, blank=True)
+    acknowledgment_note = models.CharField(max_length=500, blank=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(state__in=["assigned", "issued", "acknowledged", "partially_acknowledged", "returned",
+                                              "received_back"]),
+                name="paper_evaluation_state_valid",
+            ),
+            models.CheckConstraint(condition=models.Q(version__gte=1), name="paper_evaluation_version_positive"),
+            models.CheckConstraint(
+                condition=models.Q(state="assigned") | models.Q(issued__isnull=False, issued_at__isnull=False),
+                name="paper_evaluation_issued_has_counts",
+            ),
+            # ``issued`` / ``acknowledged`` describe the original issue (kept for older clients); with supplementary
+            # issues the summary state can be "issued" while the original is already acknowledged.
+            models.CheckConstraint(
+                condition=models.Q(acknowledged__isnull=True) | models.Q(issued__isnull=False),
+                name="paper_evaluation_ack_needs_issue",
+            ),
+        ]
+        indexes = [models.Index(fields=["examination", "state"], name="paper_evaluation_exam_idx")]
+
+
+ISSUE_FIXED_FIELDS = ("evaluation_id", "number", "kind", "counts", "warnings", "issued_by_user_id", "issued_by_name",
+                      "issued_at", "request_key")
+
+
+class EvaluationIssue(models.Model):
+    """One handover of scripts from the Exam Cell to the evaluator: the original issue, or a supplementary one for
+    scripts the Exam Cell received after it. Never deleted; what was issued never changes. Only its own outcome is
+    recorded later (acknowledged, or cancelled before that), so cancelling one issue never touches another."""
+
+    class Kind(models.TextChoices):
+        ORIGINAL = "original", "Original issue"
+        SUPPLEMENTARY = "supplementary", "Supplementary issue"
+
+    class State(models.TextChoices):
+        ISSUED = "issued", "Waiting for acknowledgment"
+        ACKNOWLEDGED = "acknowledged", "Acknowledged"
+        PARTIALLY_ACKNOWLEDGED = "partially_acknowledged", "Acknowledged with scripts missing"
+        CANCELLED = "cancelled", "Cancelled"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    evaluation = models.ForeignKey(PaperEvaluation, on_delete=models.PROTECT, related_name="issues")
+    number = models.PositiveIntegerField()
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    state = models.CharField(max_length=24, choices=State.choices, default=State.ISSUED)
+    version = models.PositiveIntegerField(default=1)
+    counts = models.JSONField()  # {ordinary, damaged, malpractice} handed over in this issue
+    warnings = models.JSONField(default=list, blank=True)  # confirmed at issue, and conflicts checked at issue
+    issued_by_user_id = models.UUIDField(null=True, blank=True)
+    issued_by_name = models.CharField(max_length=150, blank=True)
+    issued_at = models.DateTimeField()
+    request_key = models.CharField(max_length=64, blank=True)
+    acknowledged = models.JSONField(null=True, blank=True)
+    acknowledgment_note = models.CharField(max_length=500, blank=True)
+    acknowledged_by_user_id = models.UUIDField(null=True, blank=True)
+    acknowledged_by_name = models.CharField(max_length=150, blank=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    cancellation_reason = models.CharField(max_length=500, blank=True)
+    cancelled_by_user_id = models.UUIDField(null=True, blank=True)
+    cancelled_by_name = models.CharField(max_length=150, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["evaluation", "number"]
+        constraints = [
+            models.UniqueConstraint(fields=["evaluation", "number"], name="uniq_evaluation_issue_number"),
+            # Approved decision 1: at most one issue per paper waits for acknowledgment at a time.
+            models.UniqueConstraint(fields=["evaluation"], condition=models.Q(state="issued"),
+                                    name="uniq_evaluation_open_issue"),
+            models.CheckConstraint(
+                condition=models.Q(state__in=["issued", "acknowledged", "partially_acknowledged", "cancelled"]),
+                name="evaluation_issue_state_valid",
+            ),
+            models.CheckConstraint(
+                condition=(models.Q(state__in=["acknowledged", "partially_acknowledged"], acknowledged__isnull=False,
+                                    acknowledged_at__isnull=False)
+                           | models.Q(~models.Q(state__in=["acknowledged", "partially_acknowledged"]),
+                                      acknowledged__isnull=True)),
+                name="evaluation_issue_acknowledged_has_counts",
+            ),
+            models.CheckConstraint(
+                condition=(models.Q(state="cancelled", cancelled_at__isnull=False) & ~models.Q(cancellation_reason="")
+                           | models.Q(~models.Q(state="cancelled"), cancelled_at__isnull=True)),
+                name="evaluation_issue_cancelled_has_reason",
+            ),
+            models.CheckConstraint(condition=models.Q(version__gte=1), name="evaluation_issue_version_positive"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            before = type(self).objects.filter(pk=self.pk).values(*ISSUE_FIXED_FIELDS).first()
+            if before and any(before[f] != getattr(self, f) for f in ISSUE_FIXED_FIELDS):
+                raise ValueError("What an issue handed over cannot be changed.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Evaluation issues are never deleted.")
+
+
+RETURN_FIXED_FIELDS = ("evaluation_id", "number", "kind", "held", "counts", "note", "returned_by_user_id",
+                       "returned_by_name", "returned_at", "request_key")
+
+
+class EvaluationReturn(models.Model):
+    """C3: one handover of scripts back from the evaluator to the Exam Cell - the original return, or a supplementary
+    one for scripts issued after it. Never deleted; what was returned never changes. ``held`` is what the evaluator
+    held at the time, so a return always closes their custody: anything held but not returned is recorded as a
+    shortfall when the Exam Cell receives it."""
+
+    class Kind(models.TextChoices):
+        ORIGINAL = "original", "Original return"
+        SUPPLEMENTARY = "supplementary", "Supplementary return"
+
+    class State(models.TextChoices):
+        RETURNED = "returned", "Waiting for the Exam Cell"
+        RECEIVED = "received", "Received"
+        PARTIALLY_RECEIVED = "partially_received", "Received with scripts missing"
+        CANCELLED = "cancelled", "Cancelled"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    evaluation = models.ForeignKey(PaperEvaluation, on_delete=models.PROTECT, related_name="returns")
+    number = models.PositiveIntegerField()
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    state = models.CharField(max_length=24, choices=State.choices, default=State.RETURNED)
+    version = models.PositiveIntegerField(default=1)
+    held = models.JSONField()  # {ordinary, damaged, malpractice} the evaluator held when returning
+    counts = models.JSONField()  # what they handed back, each at most what they held
+    note = models.CharField(max_length=500, blank=True)  # needed when fewer than held are returned
+    returned_by_user_id = models.UUIDField(null=True, blank=True)
+    returned_by_name = models.CharField(max_length=150, blank=True)
+    returned_at = models.DateTimeField()
+    request_key = models.CharField(max_length=64, blank=True)
+    received = models.JSONField(null=True, blank=True)
+    receipt_note = models.CharField(max_length=500, blank=True)
+    received_by_user_id = models.UUIDField(null=True, blank=True)
+    received_by_name = models.CharField(max_length=150, blank=True)
+    received_at = models.DateTimeField(null=True, blank=True)
+    cancellation_reason = models.CharField(max_length=500, blank=True)
+    cancelled_by_user_id = models.UUIDField(null=True, blank=True)
+    cancelled_by_name = models.CharField(max_length=150, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["evaluation", "number"]
+        constraints = [
+            models.UniqueConstraint(fields=["evaluation", "number"], name="uniq_evaluation_return_number"),
+            # At most one return per paper waits for the Exam Cell at a time.
+            models.UniqueConstraint(fields=["evaluation"], condition=models.Q(state="returned"),
+                                    name="uniq_evaluation_open_return"),
+            models.CheckConstraint(
+                condition=models.Q(state__in=["returned", "received", "partially_received", "cancelled"]),
+                name="evaluation_return_state_valid",
+            ),
+            models.CheckConstraint(
+                condition=(models.Q(state__in=["received", "partially_received"], received__isnull=False,
+                                    received_at__isnull=False)
+                           | models.Q(~models.Q(state__in=["received", "partially_received"]), received__isnull=True)),
+                name="evaluation_return_received_has_counts",
+            ),
+            models.CheckConstraint(
+                condition=(models.Q(state="cancelled", cancelled_at__isnull=False) & ~models.Q(cancellation_reason="")
+                           | models.Q(~models.Q(state="cancelled"), cancelled_at__isnull=True)),
+                name="evaluation_return_cancelled_has_reason",
+            ),
+            models.CheckConstraint(condition=models.Q(version__gte=1), name="evaluation_return_version_positive"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            before = type(self).objects.filter(pk=self.pk).values(*RETURN_FIXED_FIELDS).first()
+            if before and any(before[f] != getattr(self, f) for f in RETURN_FIXED_FIELDS):
+                raise ValueError("What a return handed back cannot be changed.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Evaluation returns are never deleted.")
+
+
+class EvaluationEvent(models.Model):
+    """Append-only history of a paper's evaluation custody."""
+
+    class Action(models.TextChoices):
+        ASSIGNED = "assigned", "Evaluator assigned"
+        REASSIGNED = "reassigned", "Evaluator changed"
+        ISSUED = "issued", "Scripts issued"
+        ISSUE_CANCELLED = "issue_cancelled", "Issue cancelled"
+        ACKNOWLEDGED = "acknowledged", "Scripts acknowledged"
+        PARTIALLY_ACKNOWLEDGED = "partially_acknowledged", "Acknowledged with scripts missing"
+        RETURNED = "returned", "Scripts returned"
+        RETURN_CANCELLED = "return_cancelled", "Return cancelled"
+        RETURN_RECEIVED = "return_received", "Return received"
+        RETURN_PARTIALLY_RECEIVED = "return_partially_received", "Return received with scripts missing"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    evaluation = models.ForeignKey(PaperEvaluation, on_delete=models.PROTECT, related_name="events")
+    # The issue this event created, cancelled or acknowledged (none for assignment events).
+    issue = models.ForeignKey(EvaluationIssue, on_delete=models.PROTECT, null=True, blank=True, related_name="events")
+    # C3: the return this event made, cancelled or received.
+    evaluation_return = models.ForeignKey(EvaluationReturn, on_delete=models.PROTECT, null=True, blank=True,
+                                          related_name="events")
+    action = models.CharField(max_length=32, choices=Action.choices)
+    from_state = models.CharField(max_length=24, blank=True)
+    to_state = models.CharField(max_length=24)
+    version = models.PositiveIntegerField()
+    request_key = models.CharField(max_length=64)
+    actor_user_id = models.UUIDField(null=True, blank=True)
+    actor_name = models.CharField(max_length=150, blank=True)
+    note = models.CharField(max_length=500, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = AppendOnlyQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["created_at", "version"]
+        constraints = [
+            models.UniqueConstraint(fields=["evaluation", "request_key"], name="uniq_evaluation_event_request"),
+        ]
+        indexes = [models.Index(fields=["evaluation", "created_at"], name="evaluation_event_idx"),
+                   models.Index(fields=["request_key"], name="evaluation_event_key_idx")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Evaluation history is append-only.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Evaluation history is append-only.")

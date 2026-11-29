@@ -11,8 +11,7 @@ from collections import defaultdict
 
 from django.db import transaction
 
-from core.audit import log_action
-
+from . import booking
 from .models import ExamInvigilation, ExamSchedule, ExamSeat, ExamSitting
 
 
@@ -24,26 +23,30 @@ class AllocationError(Exception):
 
 
 @transaction.atomic
-def sync_sittings(examination):
+def sync_sittings(examination, request=None):
     """Make the sittings match the examination's papers: one per distinct (date, start time), spanning the latest
-    end time among its papers. A sitting left with no papers is removed along with its seats and duties."""
-    wanted = {}
-    for schedule in ExamSchedule.objects.filter(examination=examination):
-        key = (schedule.date, schedule.start_time)
-        end = wanted.get(key)
-        wanted[key] = schedule.end_time if end is None else max(end, schedule.end_time)
+    end time among its papers. A sitting left with no papers is removed along with its invigilator duties; one that
+    still holds seats is never removed (AllocationError). Paper writes keep sittings in step themselves, so this is
+    a repair: running it again changes nothing. Allowed on a published examination (approved: unchanged).
 
-    existing = {(s.date, s.start_time): s for s in ExamSitting.objects.filter(examination=examination)}
-    for key, sitting in existing.items():
-        if key not in wanted:
-            sitting.delete()
-    for (date, start), end in wanted.items():
-        sitting = existing.get((date, start))
-        if sitting is None:
-            ExamSitting.objects.create(examination=examination, date=date, start_time=start, end_time=end)
-        elif sitting.end_time != end:
-            sitting.end_time = end
-            sitting.save(update_fields=["end_time"])
+    Locks the examination first (the same lock paper writes take), so two syncs, or a sync and a paper write, run
+    one after the other, then the exam's sittings and what they depend on. Changes are audited (required); if the
+    record cannot be written, nothing is changed."""
+    booking.lock_examinations([examination.pk], refuse_published=False)
+    keys = {(examination.pk, d, s) for d, s in
+            ExamSchedule.objects.filter(examination=examination).values_list("date", "start_time")}
+    keys |= {(examination.pk, d, s) for d, s in
+             ExamSitting.objects.filter(examination=examination).values_list("date", "start_time")}
+    sittings = booking.lock_sittings_for_keys(keys)
+    rooms, staff = booking.dependents_of(sittings)
+    booking.lock_rooms(rooms)
+    booking.lock_staff(staff)
+    try:
+        changes = booking.refresh_sittings(keys)
+    except booking.SittingConflict as exc:
+        raise AllocationError(str(exc))
+    if any(changes.values()):
+        booking.audit_required(request, "exam_sittings_synced", "Examination", str(examination.pk), changes)
     return list(ExamSitting.objects.filter(examination=examination))
 
 
@@ -112,13 +115,25 @@ def allocate_rooms(sitting, *, mix=True, room_ids=None, request=None):
     nothing, when the available rooms cannot hold everyone."""
     from timetable.models import Room
 
-    sitting = ExamSitting.objects.select_for_update().get(pk=sitting.pk)
+    # Lock order (see booking.py): this sitting, then every candidate room, then the busy check.
+    sitting = booking.lock_sitting(sitting.pk)
+    # Re-seating deletes every seat of the sitting: never once the hall has recorded attendance or a room report.
+    # Checked under the sitting lock, which hall marking and room reports take first too.
+    found = booking.protected_records([sitting.pk])
+    if any(found.values()):
+        raise AllocationError(
+            f"This sitting already has {booking.describe_protected(found)}, so its rooms cannot be re-allocated. "
+            "Move individual students instead."
+        )
     pairs = sitting_roster(sitting)
     if not pairs:
         raise AllocationError("No students are enrolled in the papers of this sitting.")
 
-    busy = set(ExamSeat.objects.filter(sitting__in=_overlapping(sitting)).values_list("room_id", flat=True))
-    rooms = Room.objects.filter(capacity__gt=0).exclude(pk__in=busy)
+    candidates = Room.objects.filter(capacity__gt=0)
+    booking.lock_rooms(candidates.values_list("pk", flat=True))
+    # One room calendar: rooms seated by an overlapping sitting or set on an overlapping paper are taken.
+    busy = booking.rooms_busy_for_sitting(sitting)
+    rooms = candidates.exclude(pk__in=busy)
     if room_ids:
         try:
             wanted = [uuid.UUID(str(i)) for i in room_ids]
@@ -163,7 +178,7 @@ def allocate_rooms(sitting, *, mix=True, room_ids=None, request=None):
     used = {s.room_id for s in seats}
     # Duties in rooms that are no longer used would point at empty rooms.
     dropped = ExamInvigilation.objects.filter(sitting=sitting).exclude(room_id__in=used).delete()[0]
-    log_action(
+    booking.audit_required(
         request, "exam_rooms_allocated", "ExamSitting", str(sitting.id),
         {"students": total, "rooms": len(used), "mixed": bool(mix), "duties_dropped": dropped},
     )
@@ -175,15 +190,21 @@ def move_seat(sitting, student_id, room_id, seat_number, request=None):
     """Put a student in a specific seat. If someone is there, the two swap seats."""
     from timetable.models import Room
 
+    try:
+        room_id = uuid.UUID(str(room_id))
+    except ValueError:
+        raise AllocationError("That seat does not exist in that room.")
+    # Lock order (see booking.py): this sitting, then the target room, then the seats and the busy check.
+    sitting = booking.lock_sitting(sitting.pk)
+    booking.lock_rooms([room_id])
     mine = ExamSeat.objects.select_for_update().filter(sitting=sitting, student_id=student_id).first()
     if mine is None:
         raise AllocationError("That student has no seat in this sitting.")
     room = Room.objects.filter(pk=room_id).first()
     if room is None or not 1 <= seat_number <= room.capacity:
         raise AllocationError("That seat does not exist in that room.")
-    busy = ExamSeat.objects.filter(sitting__in=_overlapping(sitting), room=room).exists()
-    if busy:
-        raise AllocationError("That room is in use by another sitting at this time.")
+    if booking.rooms_busy_for_sitting(sitting, room_ids=[room.pk]):
+        raise AllocationError("That room is in use by another sitting or paper at this time.")
 
     other = ExamSeat.objects.select_for_update().filter(sitting=sitting, room=room, seat_number=seat_number).first()
     if other is not None and other.pk == mine.pk:
@@ -198,11 +219,40 @@ def move_seat(sitting, student_id, room_id, seat_number, request=None):
     if other is not None:
         other.room_id, other.seat_number = old_room, old_number
         other.save(update_fields=["room", "seat_number"])
-    log_action(
+    booking.audit_required(
         request, "exam_seat_moved", "ExamSitting", str(sitting.id),
         {"student": str(student_id), "room": str(room_id), "seat": seat_number, "swapped": other is not None},
     )
     return mine
+
+
+@transaction.atomic
+def clear_seating(sitting, request=None):
+    """Remove a sitting's seating plan and its invigilation duties, so its papers can be rescheduled or seated
+    afresh. The sitting itself, its papers, students, attendance and room reports are never touched: the clear is
+    refused (AllocationError) while any seat has hall attendance or any room report exists. Nothing to clear is a
+    no-op with no audit record; otherwise the record is required, so a failed write undoes everything (503).
+
+    Lock order (booking.py): the sitting, then the rooms of its seats, then the staff on its duties; the protected
+    records are counted only after the sitting lock, which hall marking and room reports take first as well."""
+    sitting = booking.lock_sitting(sitting.pk)
+    seats = ExamSeat.objects.filter(sitting=sitting)
+    duties = ExamInvigilation.objects.filter(sitting=sitting)
+    booking.lock_rooms(set(seats.values_list("room_id", flat=True)) | set(duties.values_list("room_id", flat=True)))
+    booking.lock_staff(set(duties.values_list("staff_id", flat=True)))
+    found = booking.protected_records([sitting.pk])
+    if any(found.values()):
+        raise AllocationError(
+            f"This sitting has {booking.describe_protected(found)}, so its seating cannot be cleared."
+        )
+    # Counted rows of each model (delete()'s total would also count any cascaded rows of other models).
+    duties_removed, seats_removed = duties.count(), seats.count()
+    duties.delete()
+    seats.delete()
+    result = {"seats_removed": seats_removed, "duties_removed": duties_removed}
+    if seats_removed or duties_removed:
+        booking.audit_required(request, "exam_seating_cleared", "ExamSitting", str(sitting.id), result)
+    return result
 
 
 # --- invigilators ----------------------------------------------------------------------------
@@ -254,7 +304,7 @@ def allocate_invigilators(sitting, *, per_room=2, avoid_own_class=True, staff_id
 
     if not 1 <= per_room <= 4:
         raise AllocationError("Invigilators per room must be between 1 and 4.")
-    sitting = ExamSitting.objects.select_for_update().get(pk=sitting.pk)
+    sitting = booking.lock_sitting(sitting.pk)
     seats = list(ExamSeat.objects.filter(sitting=sitting).select_related("room", "schedule"))
     if not seats:
         raise AllocationError("Allocate rooms for this sitting first.")
@@ -271,6 +321,8 @@ def allocate_invigilators(sitting, *, per_room=2, avoid_own_class=True, staff_id
         candidates = candidates.filter(pk__in=staff_ids)
     elif not include_non_teaching:
         candidates = candidates.filter(instructor_record__isnull=False)
+    # Lock every candidate before reading who is busy, so two sittings at the same time cannot both pick one person.
+    booking.lock_staff(candidates.values_list("pk", flat=True))
     unavailable = _on_leave(sitting.date) | _busy_staff(sitting)
     pool = [s for s in candidates.order_by("employee_id") if s.id not in unavailable]
 
@@ -312,7 +364,7 @@ def allocate_invigilators(sitting, *, per_room=2, avoid_own_class=True, staff_id
         [ExamInvigilation(sitting=sitting, room=room, staff=staff, role=role, created_by_id=created_by)
          for room, staff, role in chosen]
     )
-    log_action(request, "exam_invigilators_allocated", "ExamSitting", str(sitting.id),
+    booking.audit_required(request, "exam_invigilators_allocated", "ExamSitting", str(sitting.id),
                {"rooms": len(ordered_rooms), "per_room": per_room, "staff": len(chosen)})
     return [staff.id for _, staff, _ in chosen]
 
@@ -321,6 +373,9 @@ def allocate_invigilators(sitting, *, per_room=2, avoid_own_class=True, staff_id
 def replace_invigilator(invigilation, new_staff, request=None):
     """Swap the person on a duty (someone fell ill). The replacement must be free: not on leave, not already on
     duty at an overlapping time, not already on this sitting."""
+    # Lock order (see booking.py): the sitting, then the new staff member, then the duty row.
+    booking.lock_sitting(invigilation.sitting_id)
+    booking.lock_staff([new_staff.pk])
     invigilation = ExamInvigilation.objects.select_for_update().select_related("sitting").get(pk=invigilation.pk)
     sitting = invigilation.sitting
     if not new_staff.is_active:
@@ -334,7 +389,7 @@ def replace_invigilator(invigilation, new_staff, request=None):
     old = invigilation.staff_id
     invigilation.staff = new_staff
     invigilation.save(update_fields=["staff"])
-    log_action(request, "exam_invigilator_replaced", "ExamInvigilation", str(invigilation.id),
+    booking.audit_required(request, "exam_invigilator_replaced", "ExamInvigilation", str(invigilation.id),
                {"from": str(old), "to": str(new_staff.id)})
     return invigilation
 

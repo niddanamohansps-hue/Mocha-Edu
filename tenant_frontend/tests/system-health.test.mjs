@@ -98,3 +98,28 @@ describe("System Health: search, filters and sorting", () => {
         assert.deepEqual(rows.map((r) => r.endpoint), before);
     });
 });
+
+describe("System health: this hour or the last 24 hours", () => {
+    const root = path.resolve(import.meta.dirname, "..");
+    const page = fs.readFileSync(path.join(root, "src/app/dashboard/system-health/page.tsx"), "utf8");
+    const hook = fs.readFileSync(path.join(root, "src/hooks/useSystemHealth.ts"), "utf8");
+
+    it("asks the server for the chosen window and caches each window apart", () => {
+        assert.match(hook, /export type HealthWindow = 1 \| 24;/);
+        assert.match(hook, /queryKey: \["system-health", hours\]/);
+        assert.match(hook, /params: \{ hours \}/);
+    });
+
+    it("offers both windows as a pressed/unpressed switch, defaulting to the last 24 hours", () => {
+        assert.match(page, /useState<HealthWindow>\(24\)/);
+        assert.match(page, /\[\[1, "This hour"\], \[24, "Last 24 hours"\]\]/);
+        assert.match(page, /aria-pressed=\{hours === value\}/);
+    });
+
+    it("every label follows the chosen window", () => {
+        assert.match(page, /hint=\{`Answered \$\{period\}`\}/);
+        assert.match(page, /title=\{`No requests recorded \$\{period\}`\}/);
+        assert.match(page, /<EndpointTable endpoints=\{api\.endpoints\} period=\{period\} \/>/);
+        assert.doesNotMatch(page, /API response times \(last 24 hours\)</);
+    });
+});

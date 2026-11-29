@@ -1,6 +1,6 @@
 """
 GET /api/system-health/ - what the System Health page shows: this school's email queue and its API timings for
-the last 24 hours and, for platform operators only, whether the shared services answer (database, cache,
+the last 24 hours (or, with ?hours=1, the current clock hour) and, for platform operators only, whether the shared services answer (database, cache,
 background workers). Read-only; needs view_system_health.
 """
 import time
@@ -17,6 +17,9 @@ from roles.permissions import HasPermission
 
 from .request_metrics import summary
 from .tasks import heartbeat_key
+
+# The windows the page offers for API timings, in hours. Timings are stored per clock hour.
+API_WINDOWS = ("1", "24")
 
 # The heartbeat runs every minute; older than this means the worker or the scheduler has stopped.
 HEARTBEAT_STALE_AFTER = timedelta(minutes=3)
@@ -84,8 +87,12 @@ class SystemHealthView(APIView):
             services["email_queue"] = _email_queue()
         except Exception:
             services["email_queue"] = {"status": "down"}
+        # The API timings window: the current clock hour ("1") or the last 24 hours (the default).
+        hours = request.query_params.get("hours", "24")
+        if hours not in API_WINDOWS:
+            return Response({"error": "Choose hours=1 (this hour) or hours=24 (the last 24 hours)."}, status=400)
         try:
-            api = summary(connection.schema_name)
+            api = summary(connection.schema_name, hours=int(hours))
         except Exception:
             api = None
         return Response(

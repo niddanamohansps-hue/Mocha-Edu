@@ -16,18 +16,20 @@ the question row, so two reviewers cannot decide at once and an edit cannot slip
 """
 import hashlib
 import re
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
 
+from . import images
 from .models import Question, QuestionReview, QuestionVersion, SubjectReviewer
 
 Status = Question.Status
 Type = Question.Type
 MAX_OPTIONS = 8
+ROMAN = ("i", "ii", "iii", "iv", "v", "vi", "vii", "viii")
 
 
 # --- Who is asking -------------------------------------------------------------------------------------------
@@ -41,7 +43,7 @@ def staff_for(user):
 def is_owner(user):
     from roles.models import UserRole
 
-    return bool(getattr(user, "is_superuser", False)) or UserRole.objects.filter(user=user, role__slug="owner").exists()
+    return bool(getattr(user, "is_superuser", False)) or UserRole.objects.filter(user=user, role__slug="owner", is_active=True).exists()
 
 
 def has_perm(request, codename):
@@ -169,9 +171,85 @@ def check_content(data):
             raise serializers.ValidationError({"topic": "That topic belongs to another chapter."})
     data["body"] = body
     data["options"] = clean_options(data["question_type"], data.get("options") or [])
-    if data["question_type"] not in Question.CHOICE_TYPES and not (data.get("answer") or "").strip():
+    data["parts"], data["parts_to_attempt"] = clean_parts(data["question_type"], data.get("parts") or [], data.get("parts_to_attempt"))
+    if data["parts"]:
+        # A question with parts is worth what a student can score on them; its own marks are never typed.
+        data["marks"] = parts_marks(data["parts"], data["parts_to_attempt"])
+    elif data["question_type"] not in Question.CHOICE_TYPES and not (data.get("answer") or "").strip():
         raise serializers.ValidationError({"answer": "Give the expected answer, so a reviewer and a marker can check it."})
     return data
+
+
+def _part_marks(value, label):
+    try:
+        marks = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        raise serializers.ValidationError({"parts": f"Part {label}: give its marks."})
+    if not marks.is_finite() or marks <= 0 or marks * 2 != int(marks * 2) or marks > 100:
+        raise serializers.ValidationError({"parts": f"Part {label}: marks must be more than 0, in steps of 0.5."})
+    return marks
+
+
+def clean_parts(question_type, parts, parts_to_attempt):
+    """The parts (i), (ii)... of a case-based question, normalised; and how many of them a student answers (None = all).
+
+    Each part is a short written answer (with its expected answer) or a single-answer multiple choice."""
+    if not isinstance(parts, list):
+        raise serializers.ValidationError({"parts": "Parts must be a list."})
+    if not parts:
+        if parts_to_attempt is not None:
+            raise serializers.ValidationError({"parts_to_attempt": "Only a question with parts can let students answer some of them."})
+        return [], None
+    if question_type != Question.Type.CASE_BASED:
+        raise serializers.ValidationError({"parts": "Only a case-based question has parts."})
+    if not 2 <= len(parts) <= Question.MAX_PARTS:
+        raise serializers.ValidationError({"parts": f"Give between 2 and {Question.MAX_PARTS} parts."})
+    cleaned = []
+    for index, part in enumerate(parts):
+        label = ROMAN[index]
+        if not isinstance(part, dict):
+            raise serializers.ValidationError({"parts": f"Part {label} is not readable."})
+        unknown = set(part) - {"body", "marks", "options", "answer", "marking_scheme"}
+        if unknown:
+            raise serializers.ValidationError({"parts": f"Part {label}: these cannot be set: {', '.join(sorted(unknown))}."})
+        body = str(part.get("body") or "").strip()
+        if not body:
+            raise serializers.ValidationError({"parts": f"Part {label}: write the question."})
+        if len(body) > 2000:
+            raise serializers.ValidationError({"parts": f"Part {label}: keep it under 2000 characters."})
+        marks = _part_marks(part.get("marks"), label)
+        options = part.get("options") or []
+        if options:
+            try:
+                options = clean_options(Question.Type.MCQ, options)
+            except serializers.ValidationError as exc:
+                detail = exc.detail.get("options") if isinstance(exc.detail, dict) else exc.detail
+                text = " ".join(str(d) for d in detail) if isinstance(detail, list) else str(detail)
+                raise serializers.ValidationError({"parts": f"Part {label}: {text}"})
+        answer = str(part.get("answer") or "").strip()
+        scheme = str(part.get("marking_scheme") or "").strip()
+        if not options and not answer:
+            raise serializers.ValidationError({"parts": f"Part {label}: give the expected answer."})
+        if len(answer) > 2000 or len(scheme) > 2000:
+            raise serializers.ValidationError({"parts": f"Part {label}: keep the answer and marking under 2000 characters each."})
+        cleaned.append({"body": body, "marks": f"{marks.normalize():f}", "options": options, "answer": answer, "marking_scheme": scheme})
+    if parts_to_attempt is not None:
+        try:
+            parts_to_attempt = int(parts_to_attempt)
+        except (TypeError, ValueError):
+            raise serializers.ValidationError({"parts_to_attempt": "Give how many parts a student answers."})
+        if not 1 <= parts_to_attempt < len(cleaned):
+            raise serializers.ValidationError({"parts_to_attempt": f"Students answer between 1 and {len(cleaned) - 1} of the {len(cleaned)} parts, or all of them."})
+        if len({p["marks"] for p in cleaned}) > 1:
+            raise serializers.ValidationError({"parts_to_attempt": "When students answer only some parts, every part must carry the same marks."})
+    return cleaned, parts_to_attempt
+
+
+def parts_marks(parts, parts_to_attempt):
+    """What a student can score on the parts."""
+    if parts_to_attempt:
+        return Decimal(parts[0]["marks"]) * parts_to_attempt
+    return sum((Decimal(p["marks"]) for p in parts), Decimal("0"))
 
 
 def _snapshot(question):
@@ -207,11 +285,13 @@ def create_question(*, request, data):
     if not _in(data["subject"].id, authorable_subject_ids(request)):
         raise serializers.ValidationError({"subject": "You can only write questions for subjects you teach."})
     data = check_content(dict(data))
+    images.check_references(None, data)
     with transaction.atomic():
         _refuse_duplicate(data["subject"].id, data["body"])
         question = Question.objects.create(
             **{k: v for k, v in data.items() if k in ("subject", "chapter", "topic", "question_type", "difficulty", "marks",
-                                                       "body", "options", "answer", "explanation", "marking_scheme", "learning_outcome")},
+                                                       "body", "options", "answer", "explanation", "marking_scheme", "learning_outcome",
+                                                       "parts", "parts_to_attempt")},
             content_hash=content_hash(data["subject"].id, data["body"]),
             author=staff_for(request.user), created_by_user_id=request.user.id,
         )
@@ -238,9 +318,11 @@ def update_question(*, request, question, data):
         if "subject" in data and data["subject"].id != question.subject_id:
             raise serializers.ValidationError({"subject": "A question cannot move to another subject. Write a new one there."})
         merged = {name: getattr(question, name) for name in ("subject", "chapter", "topic", "question_type", "difficulty", "marks",
-                                                              "body", "options", "answer", "explanation", "marking_scheme", "learning_outcome")}
+                                                              "body", "options", "answer", "explanation", "marking_scheme", "learning_outcome",
+                                                              "parts", "parts_to_attempt")}
         merged.update(data)
         merged = check_content(merged)
+        images.check_references(question, merged)
         changed = [k for k in merged if k != "subject" and getattr(question, k) != merged[k]]
         if not changed:
             return question
@@ -252,6 +334,16 @@ def update_question(*, request, question, data):
         question.save()
         _save_version(question, request.user.id)
     return question
+
+
+def add_image(*, request, question, upload):
+    """Upload a picture to a question its author (or a manager) may still edit."""
+    with transaction.atomic():
+        question = _locked(question)
+        _require_author_or_manager(request, question)
+        if question.status not in Question.EDITABLE_STATUSES:
+            raise serializers.ValidationError({"question": f"A question that is {question.get_status_display().lower()} cannot get new pictures."})
+        return images.store(question=question, upload=upload, user_id=request.user.id)
 
 
 def delete_question(*, request, question):

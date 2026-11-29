@@ -8,6 +8,7 @@ import type {
     ExamComparison,
     FamilyExam,
     HallAttendance,
+    HallRecord,
     HallSaveResult,
     MalpracticeCase,
     RoomReport,
@@ -39,13 +40,17 @@ export function allocationError(error: unknown, fallback: string): string {
     return fallback;
 }
 
-function useAllocationMutation<TVars>(run: (vars: TVars) => Promise<unknown>, success: string, failure: string) {
+function useAllocationMutation<TVars, TData = unknown>(
+    run: (vars: TVars) => Promise<TData>,
+    success: string | ((data: TData) => string),
+    failure: string,
+) {
     const queryClient = useQueryClient();
     return useMutation({
         mutationFn: run,
-        onSuccess: () => {
+        onSuccess: (data: TData) => {
             queryClient.invalidateQueries({ queryKey: [KEY] });
-            toast.success(success);
+            toast.success(typeof success === "function" ? success(data) : success);
         },
         onError: (error: unknown) => toast.error(allocationError(error, failure)),
     });
@@ -79,6 +84,25 @@ export const useAllocateRooms = () =>
             (await axiosInstance.post(`${BASE}/exam-sittings/${vars.sitting}/allocate-rooms/`, { mix: vars.mix, rooms: vars.rooms })).data,
         "Rooms allocated",
         "Could not allocate rooms",
+    );
+
+/** What clearing a sitting's seating removed (both zero when there was nothing to clear). */
+export interface ClearSeatingResult {
+    seats_removed: number;
+    duties_removed: number;
+}
+
+/** Remove a sitting's seats and invigilation duties. The server refuses once the hall has recorded attendance or a
+ * room report, so those are never lost. */
+export const useClearSeating = () =>
+    useAllocationMutation(
+        async (sitting: string) =>
+            (await axiosInstance.post<ClearSeatingResult>(`${BASE}/exam-sittings/${sitting}/clear-seating/`)).data,
+        (r: ClearSeatingResult) =>
+            r.seats_removed || r.duties_removed
+                ? `Seating cleared: ${r.seats_removed} seat(s) and ${r.duties_removed} duty(ies) removed`
+                : "There was no seating to clear",
+        "Could not clear the seating",
     );
 
 export const useMoveSeat = () =>
@@ -300,12 +324,12 @@ export const useHallAttendance = (sitting: string | null, room: string | null) =
 export const useSaveHallAttendance = () => {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async (vars: { sitting: string; room: string; records: { student: string; status: "present" | "absent" }[] }) =>
+        mutationFn: async (vars: { sitting: string; room: string; records: HallRecord[] }) =>
             (await axiosInstance.post<HallSaveResult>(`${BASE}/hall-attendance/`, vars)).data,
         onSuccess: (result) => {
             queryClient.invalidateQueries({ queryKey: [KEY] });
             queryClient.invalidateQueries({ queryKey: ["examinations"] });
-            toast.success(`Attendance saved: ${result.saved} ${result.saved === 1 ? "student" : "students"}, ${result.absent} absent`);
+            toast.success(`Attendance saved: ${result.saved} ${result.saved === 1 ? "student" : "students"}, ${result.absent} absent, ${result.late} late`);
         },
         onError: (error: unknown) => toast.error(allocationError(error, "Could not save the attendance")),
     });
